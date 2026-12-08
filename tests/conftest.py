@@ -8,9 +8,12 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.app_factory import create_app
 from app.core.config import Settings
 from app.core.db import build_engine, build_session_factory, init_db
 
@@ -51,3 +54,23 @@ def db_session(session_factory: sessionmaker[Session]) -> Iterator[Session]:
         yield session
     finally:
         session.close()
+
+
+@pytest.fixture
+def test_app(test_settings: Settings) -> Iterator[FastAPI]:
+    """一時ファイル SQLite を使う、機能モジュールなしのアプリ。終了時にエンジンを破棄する。
+
+    機能を組み込む場合は各テストで ``create_app(test_settings, [...])`` を呼ぶ。
+    """
+    app = create_app(test_settings)
+    try:
+        yield app
+    finally:
+        app.state.engine.dispose()
+
+
+@pytest.fixture
+def client(test_app: FastAPI) -> Iterator[TestClient]:
+    """lifespan（``init_db``・起動/終了フック）を実行する TestClient。"""
+    with TestClient(test_app) as test_client:
+        yield test_client

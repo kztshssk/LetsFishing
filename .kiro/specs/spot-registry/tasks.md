@@ -1,6 +1,6 @@
 # Implementation Plan
 
-- [ ] 1. 基盤: プロジェクト骨格とアプリ共通基盤
+- [x] 1. 基盤: プロジェクト骨格とアプリ共通基盤
 - [x] 1.1 Python プロジェクトとテスト・Lint 環境を用意する
   - uv で Python 3.12 以上のプロジェクトを定義し、実行時依存（FastAPI、uvicorn、Jinja2、SQLAlchemy 2.x、Pydantic v2、pydantic-settings、python-multipart）と開発用依存（pytest、httpx、ruff）を登録する
   - アプリ本体とテストのパッケージ（共通基盤・釣り場の各パッケージと、それに対応するテストディレクトリ）を空の状態で作り、実行時データ用ディレクトリとローカル環境ファイルをバージョン管理対象外にする
@@ -39,7 +39,7 @@
   - レイアウト文脈を与えて描画すると、ヘッダー・ナビ・3つの出典（Open-Meteo へのリンクと CC BY 4.0 表記を含む）が出力されることをテストで確認できる
   - _Requirements: 8.1, 8.2, 8.9_
 
-- [ ] 1.6 アプリファクトリと composition root を実装する
+- [x] 1.6 アプリファクトリと composition root を実装する
   - アプリ生成の最初にロギング設定を呼び、設定と機能モジュールの一覧からアプリを組み立て、エンジン・セッションファクトリ・レイアウト文脈をアプリ状態に保持する。機能名の重複はエラーにする
   - 共通の静的ファイルと各機能の静的ファイルを公開し、各機能のルーターを登録する。起動時にデータベース初期化を行い、その後に各機能の起動フックを機能の並び順にアプリを渡して実行する（非同期なら待機する。失敗は起動失敗とし、既に起動フックが完了した機能の終了フックを逆順に実行してから例外を再送出する）
   - 終了時に各機能の終了フックを機能の逆順に実行する（非同期なら待機する）。失敗した終了フックはログに記録し、残りの終了フックの実行を続ける
@@ -154,3 +154,4 @@
 - 1.2: Windows には IANA タイムゾーン DB がないため、実行時依存に `tzdata` を追加した（`ZoneInfo("Asia/Tokyo")` に必要）
 - 1.3: TZDateTime に naive 日時を渡すと、SQLAlchemy が ValueError を StatementError に包んで送出する（`.orig` が ValueError）
 - 1.5: base.html は `/static/core/app.css` を固定パスで参照し、`layout` 変数か `request.app.state.layout` を使う。block 名は `title` / `head_extra` / `content`。テンプレートディレクトリは import 時に探索される
+- 1.6: 404 ハンドラは `HTTPException` の detail を使わず汎用メッセージを出す。釣り場の 404 は design どおりルーターが `errors/not_found.html` を `message=` 付き・status 404 で直接描画する。lifespan 終了時に engine.dispose() する。conftest に `test_app` / `client` フィクスチャあり
