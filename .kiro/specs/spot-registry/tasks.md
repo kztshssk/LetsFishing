@@ -32,7 +32,7 @@
   - 必須3件がキー順 `osm` → `open_meteo` → `jma` で常に先頭に並び、同じキーの追加が無視され、別キーの追加が末尾に加わり、ナビ項目が表示順で並ぶこと、機能モジュールの終了フックの既定値が空であることを単体テストで確認できる
   - _Requirements: 8.2, 8.10_
 
-- [ ] 1.5 共通テンプレート環境と共通レイアウト画面を作る
+- [x] 1.5 共通テンプレート環境と共通レイアウト画面を作る
   - 共通基盤のテンプレートと各機能のテンプレートディレクトリを探索する単一のテンプレート環境を用意する
   - アプリ名とナビゲーションを含むヘッダー、本文ブロック、機能側が地図ライブラリなどを追加できる head ブロック、出典フッターを持つ共通レイアウトを作り、部分更新ライブラリを全ページで読み込む
   - 共通レイアウト内で「ページが見つかりません」とトップへの導線を表示する 404 画面と、共通スタイルを用意する
@@ -153,3 +153,4 @@
 - 1.1: `[tool.uv] package = false` と pytest の `pythonpath = ["."]` で `app.*` を import する。tests 配下に `__init__.py` はないため、テストファイル名はサブフォルダをまたいで一意にする
 - 1.2: Windows には IANA タイムゾーン DB がないため、実行時依存に `tzdata` を追加した（`ZoneInfo("Asia/Tokyo")` に必要）
 - 1.3: TZDateTime に naive 日時を渡すと、SQLAlchemy が ValueError を StatementError に包んで送出する（`.orig` が ValueError）
+- 1.5: base.html は `/static/core/app.css` を固定パスで参照し、`layout` 変数か `request.app.state.layout` を使う。block 名は `title` / `head_extra` / `content`。テンプレートディレクトリは import 時に探索される
