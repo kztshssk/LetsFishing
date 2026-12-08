@@ -12,6 +12,7 @@ dependencies = [
     "pydantic>=2.0,<3",
     "pydantic-settings>=2.0,<3",
     "python-multipart>=0.0.9",
+    "tzdata>=2024.1",
 ]
 
 [dependency-groups]
