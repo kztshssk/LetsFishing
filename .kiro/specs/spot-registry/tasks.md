@@ -16,7 +16,7 @@
   - 環境変数で保存先を変えられること、現在時刻が Asia/Tokyo aware であること、naive 日時が拒否されること、地理定数の値、ロギング設定の再呼び出しでハンドラが増えないことを単体テストで確認できる
   - _Requirements: 1.8, 2.4, 2.10, 8.5, 8.6, 8.10_
 
-- [ ] 1.3 データベース基盤（共通 Base・日時型・初期化・セッション）を実装する
+- [x] 1.3 データベース基盤（共通 Base・日時型・初期化・セッション）を実装する
   - 全機能が継承する共通の宣言ベースを1つ用意する
   - aware 日時を UTC で保存し Asia/Tokyo aware で読み出す日時型を用意し、naive 日時の保存を拒否する
   - 設定からエンジンを作り、SQLite 接続時に外部キー制約を有効化する。リクエスト単位のセッション依存関数と、リクエスト外用のトランザクション付きセッションスコープを用意する
@@ -152,3 +152,4 @@
 ## Implementation Notes
 - 1.1: `[tool.uv] package = false` と pytest の `pythonpath = ["."]` で `app.*` を import する。tests 配下に `__init__.py` はないため、テストファイル名はサブフォルダをまたいで一意にする
 - 1.2: Windows には IANA タイムゾーン DB がないため、実行時依存に `tzdata` を追加した（`ZoneInfo("Asia/Tokyo")` に必要）
+- 1.3: TZDateTime に naive 日時を渡すと、SQLAlchemy が ValueError を StatementError に包んで送出する（`.orig` が ValueError）
