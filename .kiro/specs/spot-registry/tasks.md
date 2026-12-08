@@ -1,7 +1,7 @@
 # Implementation Plan
 
 - [ ] 1. 基盤: プロジェクト骨格とアプリ共通基盤
-- [ ] 1.1 Python プロジェクトとテスト・Lint 環境を用意する
+- [x] 1.1 Python プロジェクトとテスト・Lint 環境を用意する
   - uv で Python 3.12 以上のプロジェクトを定義し、実行時依存（FastAPI、uvicorn、Jinja2、SQLAlchemy 2.x、Pydantic v2、pydantic-settings、python-multipart）と開発用依存（pytest、httpx、ruff）を登録する
   - アプリ本体とテストのパッケージ（共通基盤・釣り場の各パッケージと、それに対応するテストディレクトリ）を空の状態で作り、実行時データ用ディレクトリとローカル環境ファイルをバージョン管理対象外にする
   - ruff と pytest の設定をプロジェクト定義に含める。プロジェクト定義は本 spec が作成し、後続 spec が依存を追加できる構成にする（依存の追加は各 spec の責務）

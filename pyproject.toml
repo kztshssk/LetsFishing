@@ -1,0 +1,55 @@
+[project]
+name = "letsfishing"
+version = "0.1.0"
+description = "釣り場の登録・海況の確認・比較を行う Web アプリ"
+requires-python = ">=3.12"
+# 実行時依存。後続 spec はここへ追加する（例: marine-conditions が httpx・astral を追加）
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "jinja2>=3.1,<3.2",
+    "sqlalchemy>=2.0,<2.2",
+    "pydantic>=2.0,<3",
+    "pydantic-settings>=2.0,<3",
+    "python-multipart>=0.0.9",
+]
+
+[dependency-groups]
+# 開発用依存。後続 spec はここへ追加する（例: respx）
+dev = [
+    "pytest>=8.0",
+    "httpx>=0.27",
+    "ruff>=0.6",
+]
+
+[tool.uv]
+# アプリはパッケージとして配布しない（app/ をリポジトリ直下から実行する）
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# リポジトリ直下を import パスに含め、`app.*` を絶対インポートできるようにする
+pythonpath = ["."]
+addopts = ["-ra", "--strict-markers"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = [".kiro", ".claude", "data"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+    "SIM", # flake8-simplify
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.ruff.format]
+quote-style = "double"
