@@ -101,7 +101,7 @@
   - _Depends: 1.1_
   - _Requirements: 1.1, 1.2, 2.9, 3.3, 3.4, 3.5, 4.2, 4.3, 8.3, 8.4_
 
-- [ ] 4.2 釣り場一覧画面を実装する
+- [x] 4.2 釣り場一覧画面を実装する
   - 一覧画面で全釣り場を名前順に、名前・種別の日本語表記・海側の方位・比較対象フラグ・観測地点コード（ある場合）・編集リンク・削除ボタンとともに表示する
   - 地図用の釣り場データを画面に埋め込み、一覧用地図を初期化する。地図ライブラリと地図スクリプトは共通レイアウトの head ブロックで読み込む
   - 0件のときは釣り場がない旨と新規登録画面への導線を表示する。固定キーの通知（登録・更新・削除・見つからない）だけを表示し、それ以外の値は無視する
@@ -159,3 +159,4 @@
 - 2.3: フォームのエラーキーは name / location / spot_type / sea_bearing_deg / memo / tide_station_override。位置以外のエラー文言は spec に定めがなく実装側で決めた（`app/spots/schemas.py` の `MSG_*`）。メモは前後の空白を除いて保存する
 - 3.2: 書き込み関数（create_spot / update_spot / set_comparison_target / delete_spot）はサービス内で commit / rollback する。ルーターは commit 不要。エラー型は SpotNotFoundError(spot_id)、DuplicateSpotNameError(name)（基底 SpotRegistryError）
 - 4.1: spot_map.js の契約: `window.SpotMap.{createBaseMap, initSpotFormMap, initSpotListMap, computeBearingDeg}`。Leaflet（`L`）を先に `head_extra` で読み込む。フォームの既定 ID は spot-form-map / lat / lon / sea_bearing_deg / pick-bearing / map-guidance（案内要素は `hidden` 付きで描画）。一覧の釣り場オブジェクトは `{id, name, lat, lon, spot_type_label, sea_bearing_deg, edit_url}` で、テンプレート側が埋め込み JSON を parse して `initSpotListMap(elementId, spots)` に渡す。JS のテストは `node --test tests/spots/`（pytest からも実行）
+- 4.2: `app/spots/router.py` の `router`（GET /spots）と `NOTICE_MESSAGES`。テスト用の `spots_app` / `spots_client` フィクスチャは `tests/spots/test_routes.py` 内にある。行の部分テンプレートはチェックボックスが `hx-post="/spots/{id}/comparison-target"`（フィールド `value` に目標値 true/false）、削除ボタンが `hx-delete="/spots/{id}"`。4.4 はエンドポイントを足すだけでよい

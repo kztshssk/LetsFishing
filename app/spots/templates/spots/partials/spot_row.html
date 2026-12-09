@@ -1,0 +1,29 @@
+{#- 一覧の1行。spot（SpotDTO）を受け取る。比較対象フラグの切り替え後にこの行だけを差し替える（4.5）
+    比較対象チェックボックスは「切り替え」ではなく目標値 value（true/false）を送る -#}
+<tr id="spot-row-{{ spot.id }}">
+  <th scope="row">{{ spot.name }}</th>
+  <td>{{ spot.spot_type.label_ja }}</td>
+  <td>{{ spot.sea_bearing_deg }}°</td>
+  <td class="spot-flag">
+    <input type="checkbox"
+           aria-label="「{{ spot.name }}」を比較対象にする"
+           {%- if spot.is_comparison_target %} checked{% endif %}
+           hx-post="/spots/{{ spot.id }}/comparison-target"
+           hx-vals='{"value": "{{ "false" if spot.is_comparison_target else "true" }}"}'
+           hx-trigger="change"
+           hx-target="closest tr"
+           hx-swap="outerHTML">
+  </td>
+  {%- if spot.tide_station_override %}
+  <td>{{ spot.tide_station_override }}</td>
+  {%- else %}
+  <td class="muted">自動</td>
+  {%- endif %}
+  <td class="spot-actions">
+    <a href="/spots/{{ spot.id }}/edit" aria-label="「{{ spot.name }}」を編集">編集</a>
+    <button type="button" class="button-danger"
+            aria-label="「{{ spot.name }}」を削除"
+            hx-delete="/spots/{{ spot.id }}"
+            hx-confirm="「{{ spot.name }}」を削除しますか？">削除</button>
+  </td>
+</tr>
