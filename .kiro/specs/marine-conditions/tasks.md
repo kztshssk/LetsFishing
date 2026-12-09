@@ -50,7 +50,7 @@
   - _Boundary: JmaTideParser_
   - _Requirements: 1.2, 4.4, 4.6, 8.5_
 
-- [ ] 2.4 (P) Open-Meteo の気象予報・海洋予報の応答パーサーを実装する
+- [x] 2.4 (P) Open-Meteo の気象予報・海洋予報の応答パーサーを実装する
   - 気象予報の応答から時刻と風速・風向・最大瞬間風速・降水量・天気コードの系列を、海洋予報の応答から格子点座標と波・うねり・海面高度（m を cm に換算）の系列を作る
   - ローカル時刻文字列に Asia/Tokyo を付与し、null を「値なし」にする
   - UTC オフセットの相違、時刻配列の欠落、配列長の不一致、風速単位が m/s でない応答を形式不正として扱う
@@ -152,3 +152,4 @@
 - 1.2: 公開 DTO は `app/conditions/models.py`（frozen Pydantic）。日時フィールドは naive を拒否し、他のタイムゾーンは JST に変換する。`ConditionsQueryError(code, message)` は4種のコードだけを受け付ける。`__init__.py` での再エクスポートは 5.1 で行う
 - 2.1: `round_coord` は Decimal の ROUND_HALF_UP で丸める。キャッシュキー `lat_key_e` / `lon_key_e` は必ず `round_coord` の結果から作る（例: `int(round(round_coord(lat, d) * 10**d))`）。生の座標に `round()` を直接かけるとキーがずれる（35.685 で 3568 と 3569）
 - 2.3: 気象庁潮位表の満干時刻は、時 2 文字・分 2 文字をそれぞれ strip して整数にする（例: " 4 8" = 04:08）。design.md の「HHMM 全体を strip して int」は実データでは失敗するので、design への反映が必要。fixture は TK 2025/2026 の実データ 6 行（LF、各 136 文字）。`.gitattributes` で fixture の改行を固定すると安全（未対応）
+- 2.4: `parse_forecast` / `parse_marine` は frozen dataclass（ForecastSeries / MarineSeries、各フィールドは tuple）を返す。`sea_level_cm` は m×100 を 0.1 cm に丸めた値。fixture は 2026-12-10 の実際の応答（35.62, 139.78）を 6 時間分に切り、4 か所を null にしたもの
