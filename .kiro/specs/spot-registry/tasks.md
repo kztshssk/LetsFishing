@@ -91,7 +91,7 @@
   - _Requirements: 1.3, 1.6, 1.7, 2.2, 4.5, 5.2, 5.3, 5.4, 5.5, 6.2, 6.4_
 
 - [ ] 4. 地図スクリプトと釣り場画面
-- [ ] 4.1 (P) 地図による位置・方位入力と一覧マーカーのスクリプトを実装する
+- [x] 4.1 (P) 地図による位置・方位入力と一覧マーカーのスクリプトを実装する
   - OSM 標準タイルと「© OpenStreetMap contributors」の帰属表示（著作権ページへのリンク付き）を持つ基本地図を作る。初期表示は日本全体とし、タイルの先読み・オフライン保存の仕組みは使わない
   - フォーム用の地図: クリックでマーカー設置と緯度経度欄への反映、ドラッグで更新、方位欄の入力で釣り場から方位方向への矢印を再描画、「地図で方位を指定」の後のクリックで方位を整数度で算出して方位欄に反映、位置未指定なら案内だけを表示する。既存値（編集時や再表示時）からマーカーと矢印を復元する
   - 一覧用の地図: 全マーカーを表示して全件が収まる範囲に合わせ、マーカーのポップアップに名前・種別・方位・編集画面へのリンクを表示する。0件なら日本全体を表示する
@@ -158,3 +158,4 @@
 - 2.2: SpotRecord の created_at / updated_at には既定値がない。サービスが `now_jst()` で明示的に設定する（テストで monkeypatch するため）
 - 2.3: フォームのエラーキーは name / location / spot_type / sea_bearing_deg / memo / tide_station_override。位置以外のエラー文言は spec に定めがなく実装側で決めた（`app/spots/schemas.py` の `MSG_*`）。メモは前後の空白を除いて保存する
 - 3.2: 書き込み関数（create_spot / update_spot / set_comparison_target / delete_spot）はサービス内で commit / rollback する。ルーターは commit 不要。エラー型は SpotNotFoundError(spot_id)、DuplicateSpotNameError(name)（基底 SpotRegistryError）
+- 4.1: spot_map.js の契約: `window.SpotMap.{createBaseMap, initSpotFormMap, initSpotListMap, computeBearingDeg}`。Leaflet（`L`）を先に `head_extra` で読み込む。フォームの既定 ID は spot-form-map / lat / lon / sea_bearing_deg / pick-bearing / map-guidance（案内要素は `hidden` 付きで描画）。一覧の釣り場オブジェクトは `{id, name, lat, lon, spot_type_label, sea_bearing_deg, edit_url}` で、テンプレート側が埋め込み JSON を parse して `initSpotListMap(elementId, spots)` に渡す。JS のテストは `node --test tests/spots/`（pytest からも実行）
