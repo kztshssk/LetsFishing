@@ -12,7 +12,7 @@
   - 完了状態: 条件データのテストディレクトリで pytest を実行すると、収集エラーなく 0 件以上のテストが通り、ネットワークへのアクセスがモックで遮断されている
   - _Requirements: 10.4_
 
-- [ ] 1.2 下流向けの公開 DTO・列挙・入力エラーを定義する
+- [x] 1.2 下流向けの公開 DTO・列挙・入力エラーを定義する
   - 時間別・日別の条件、満干、格子点、観測地点参照、潮汐情報、ソース状態、出典、結果全体、要求値のエコーを、design の型定義どおり不変モデルとして定義する
   - 潮回り・ソース種別・ソース状態・潮位ソース・基準面・地点選択方法・フォールバック理由の列挙と、潮回り・基準面の日本語ラベル表、形式の版（"1.0"）を定義する
   - DTO は `app/conditions/models.py` に置く。タイムゾーンなしの時刻を拒否する検証と、入力エラー（期間範囲外、期間順序不正、座標範囲外、地点コード形式不正）を表す例外を用意する
@@ -149,3 +149,4 @@
 
 ## Implementation Notes
 - 1.1: pytest は `--import-mode=importlib`（tests/ に `__init__.py` がなく、`tests/spots/test_service.py` などと同名のテストファイルを置くため）。テスト同士の import は不可で、共有はフィクスチャ経由。`tests/conditions/conftest.py` の respx ルーターは autouse でネットワークを遮断する。`.gitignore` は `/data/`（`app/conditions/data/` は管理対象）。共通基盤の API は spot-registry の tasks.md の Implementation Notes を参照
+- 1.2: 公開 DTO は `app/conditions/models.py`（frozen Pydantic）。日時フィールドは naive を拒否し、他のタイムゾーンは JST に変換する。`ConditionsQueryError(code, message)` は4種のコードだけを受け付ける。`__init__.py` での再エクスポートは 5.1 で行う
