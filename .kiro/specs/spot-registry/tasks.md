@@ -55,7 +55,7 @@
   - 各種別の日本語表記が正しいこと、DTO の属性を変更しようとすると拒否されることを単体テストで確認できる
   - _Requirements: 1.4, 7.1, 7.5, 7.7_
 
-- [ ] 2.2 (P) 釣り場テーブルのマッピングを実装する
+- [x] 2.2 (P) 釣り場テーブルのマッピングを実装する
   - 共通 Base を継承し、名前の一意制約、緯度経度・方位・種別の範囲チェック（緯度経度の範囲は共通基盤の地理定数から生成する）、比較対象フラグの既定値、作成・更新日時（日本時間対応の日時型）を持つ釣り場テーブルを定義する
   - 種別は列挙型の値文字列で保存する
   - 初期化後に釣り場テーブルが作成され、同名の2件目の挿入が制約違反になることをテストで確認できる
@@ -155,3 +155,4 @@
 - 1.3: TZDateTime に naive 日時を渡すと、SQLAlchemy が ValueError を StatementError に包んで送出する（`.orig` が ValueError）
 - 1.5: base.html は `/static/core/app.css` を固定パスで参照し、`layout` 変数か `request.app.state.layout` を使う。block 名は `title` / `head_extra` / `content`。テンプレートディレクトリは import 時に探索される
 - 1.6: 404 ハンドラは `HTTPException` の detail を使わず汎用メッセージを出す。釣り場の 404 は design どおりルーターが `errors/not_found.html` を `message=` 付き・status 404 で直接描画する。lifespan 終了時に engine.dispose() する。conftest に `test_app` / `client` フィクスチャあり
+- 2.2: SpotRecord の created_at / updated_at には既定値がない。サービスが `now_jst()` で明示的に設定する（テストで monkeypatch するため）
