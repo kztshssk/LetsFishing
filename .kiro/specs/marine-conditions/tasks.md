@@ -3,7 +3,7 @@
 > **前提**: 本機能の実装は spot-registry の共通基盤タスク（1.x: `pyproject.toml`、`app/core` の `features` / `db` / `layout` / `geo` / `time`、`app/main.py` のアプリ骨格と `DEFAULT_FEATURES`）の完了を前提とする。純粋ロジック（タスク 2）・パーサー（2.3、2.4）・外部取得クライアント（3.1、3.2）は DB や機能モジュールの仕組みに依存しないため並行して進められる（`app.core.geo` / `app.core.time` の定数・関数だけは参照する）。キャッシュ（3.3）以降は `Base`・`TZDateTime`・`build_engine` / `build_session_factory` / `init_db`、結線（5.1）は `FeatureModule` と `app.state.session_factory` が必要になる。
 
 - [ ] 1. 基盤: 共通基盤の確認、依存追加、公開 DTO と設定
-- [ ] 1.1 共通基盤の確認と、本機能のパッケージ骨格・テスト基盤を用意する
+- [x] 1.1 共通基盤の確認と、本機能のパッケージ骨格・テスト基盤を用意する
   - spot-registry の共通基盤が存在することを確認し、実際の名称を design と照合する: `app.core.features`（`FeatureModule` の `name` / `routers` / `static_mounts` / `nav_items` / `attributions` / `startup_hooks` / `shutdown_hooks`、`StartupHook` / `ShutdownHook`）、`app/main.py` の `DEFAULT_FEATURES`、`app.core.db`（`Base`、`TZDateTime`、`build_engine`、`build_session_factory`、`init_db`、`get_session`、`session_scope`。`SessionLocal` とモジュール大域のエンジンは存在しない）、起動時の `app.state.session_factory`、`app.core.layout.REQUIRED_ATTRIBUTIONS`（キー `open_meteo` / `jma`）、`app.core.geo`（`JAPAN_LAT_RANGE`、`JAPAN_LON_RANGE`、`TIDE_STATION_CODE_PATTERN`）、`app.core.time`（`JST`、`now_jst()`）。存在しない場合は DB・結線に依存するタスク（3.3 以降）を止め、spot-registry の基盤タスク完了を待つ
   - `pyproject.toml` で httpx を開発依存から実行時依存へ移し、実行時依存に astral 3.x を追加する（pydantic-settings が未記載なら追加）。開発依存に respx を追加する
   - 非同期テストは anyio の pytest プラグイン（`@pytest.mark.anyio`、バックエンドは asyncio に固定）を使い、pytest-asyncio は導入しない
@@ -146,3 +146,6 @@
   - 条件データパッケージが釣り場・比較のパッケージをインポートしていないことを静的に検査する
   - 完了状態: スナップショットテストと境界検査テストが通過し、試しにフィールド名を変えるとスナップショットテストが失敗する
   - _Requirements: 1.7, 10.1, 10.2_
+
+## Implementation Notes
+- 1.1: pytest は `--import-mode=importlib`（tests/ に `__init__.py` がなく、`tests/spots/test_service.py` などと同名のテストファイルを置くため）。テスト同士の import は不可で、共有はフィクスチャ経由。`tests/conditions/conftest.py` の respx ルーターは autouse でネットワークを遮断する。`.gitignore` は `/data/`（`app/conditions/data/` は管理対象）。共通基盤の API は spot-registry の tasks.md の Implementation Notes を参照

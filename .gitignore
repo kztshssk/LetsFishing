@@ -15,8 +15,8 @@ dist/
 .coverage
 htmlcov/
 
-# 実行時データ（SQLite ファイルなど）
-data/
+# 実行時データ（SQLite ファイルなど）。リポジトリ直下だけを無視する（app/conditions/data/ の同梱マスタは管理対象）
+/data/
 
 # ローカル環境ファイル
 .env

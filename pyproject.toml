@@ -13,13 +13,17 @@ dependencies = [
     "pydantic-settings>=2.0,<3",
     "python-multipart>=0.0.9",
     "tzdata>=2024.1",
+    # marine-conditions: 外部ソース取得（AsyncClient）と日の出・日の入りの算出
+    "httpx>=0.27,<1",
+    "astral>=3.2,<4",
 ]
 
 [dependency-groups]
 # 開発用依存。後続 spec はここへ追加する（例: respx）
 dev = [
     "pytest>=8.0",
-    "httpx>=0.27",
+    # marine-conditions: httpx のモック（テストから実ネットワークに出さない）
+    "respx>=0.21",
     "ruff>=0.6",
 ]
 
@@ -31,7 +35,10 @@ package = false
 testpaths = ["tests"]
 # リポジトリ直下を import パスに含め、`app.*` を絶対インポートできるようにする
 pythonpath = ["."]
-addopts = ["-ra", "--strict-markers"]
+# --import-mode=importlib: tests/ 配下に __init__.py を置かずに、機能ごとのディレクトリで
+# 同名のテストファイル（例: tests/spots/test_service.py と tests/conditions/test_service.py）を使えるようにする
+# 非同期テストは anyio の pytest プラグイン（anyio 同梱、@pytest.mark.anyio）を使う。pytest-asyncio は使わない
+addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
 
 [tool.ruff]
 target-version = "py312"
