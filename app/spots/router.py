@@ -4,16 +4,21 @@ router はビジネス判断を持たず、入力を受け取り ``app.spots.ser
 ORM（``app.spots.orm``）は import しない。画面は ``app.core.templating.templates`` で描画する。
 """
 
+import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
 from app.core.templating import templates
 from app.spots import service
-from app.spots.models import SpotDTO
+from app.spots.models import SpotDTO, SpotType
+from app.spots.schemas import MEMO_MAX_LEN, NAME_MAX_LEN, SpotInput, parse_spot_form
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -60,3 +65,160 @@ def list_page(request: Request, session: SessionDep, notice: str | None = None) 
             "notice_message": NOTICE_MESSAGES.get(notice or ""),
         },
     )
+
+
+# --- 新規登録・編集フォーム（1.3〜1.8, 2.2, 2.9, 3.2, 5.1〜5.5） ---------------------------
+
+# フォームの入力欄（name 属性）。再表示時はこの値を文字列のまま保持する（2.9）
+FORM_TEXT_FIELDS: tuple[str, ...] = (
+    "name",
+    "lat",
+    "lon",
+    "spot_type",
+    "sea_bearing_deg",
+    "memo",
+    "tide_station_override",
+)
+CHECKBOX_FIELD = "is_comparison_target"
+
+MSG_DUPLICATE_NAME = "同じ名前の釣り場が既に登録されています。別の名前を入力してください"
+MSG_SAVE_FAILED = "保存できませんでした。時間をおいて再度お試しください"
+MSG_SPOT_NOT_FOUND = "釣り場が見つかりません"
+
+FormValues = dict[str, Any]
+
+
+def new_form_values() -> FormValues:
+    """新規画面の初期値。比較対象はチェック済み（1.5）。"""
+    values: FormValues = dict.fromkeys(FORM_TEXT_FIELDS, "")
+    values[CHECKBOX_FIELD] = True
+    return values
+
+
+def spot_form_values(spot: SpotDTO) -> FormValues:
+    """編集画面の初期値（現在値、5.1）。"""
+    return {
+        "name": spot.name,
+        "lat": str(spot.lat),
+        "lon": str(spot.lon),
+        "spot_type": spot.spot_type.value,
+        "sea_bearing_deg": str(spot.sea_bearing_deg),
+        "memo": spot.memo or "",
+        CHECKBOX_FIELD: spot.is_comparison_target,
+        "tide_station_override": spot.tide_station_override or "",
+    }
+
+
+async def read_form(request: Request) -> dict[str, str]:
+    """送信されたフォームを「フィールド名 → 文字列」にする（ファイルなど文字列以外は無視）。"""
+    form = await request.form()
+    return {key: value for key, value in form.items() if isinstance(value, str)}
+
+
+FormDep = Annotated[dict[str, str], Depends(read_form)]
+
+
+def submitted_values(form: dict[str, str]) -> FormValues:
+    """送信値を再表示用に保持する（入力のまま。チェックボックスは値の有無）。"""
+    values: FormValues = {field: form.get(field, "") for field in FORM_TEXT_FIELDS}
+    values[CHECKBOX_FIELD] = bool(form.get(CHECKBOX_FIELD))
+    return values
+
+
+def render_form(
+    request: Request,
+    *,
+    values: FormValues,
+    spot_id: int | None = None,
+    errors: dict[str, str] | None = None,
+    form_error: str | None = None,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """新規・編集共通のフォーム画面（``spots/form.html``）を描画する。"""
+    return templates.TemplateResponse(
+        request,
+        "spots/form.html",
+        {
+            "spot_id": spot_id,
+            "action": "/spots" if spot_id is None else f"/spots/{spot_id}",
+            "values": values,
+            "errors": errors or {},
+            "form_error": form_error,
+            "spot_types": list(SpotType),
+            "name_max_len": NAME_MAX_LEN,
+            "memo_max_len": MEMO_MAX_LEN,
+        },
+        status_code=status_code,
+    )
+
+
+def render_spot_not_found(request: Request) -> HTMLResponse:
+    """存在しない釣り場の 404 画面（共通の 404 画面を「釣り場が見つかりません」で描画、5.4）。"""
+    return templates.TemplateResponse(
+        request,
+        "errors/not_found.html",
+        {"message": MSG_SPOT_NOT_FOUND},
+        status_code=404,
+    )
+
+
+def save_spot_form(
+    request: Request, session: Session, form: dict[str, str], spot_id: int | None
+) -> Response:
+    """フォームを検証して登録・更新し、成功なら一覧へ、失敗ならフォームを再表示する。"""
+    values = submitted_values(form)
+    parsed = parse_spot_form(form)
+    if not isinstance(parsed, SpotInput):
+        return render_form(request, values=values, spot_id=spot_id, errors=parsed, status_code=422)
+
+    try:
+        if spot_id is None:
+            service.create_spot(session, parsed)
+        else:
+            service.update_spot(session, spot_id, parsed)
+    except service.DuplicateSpotNameError:
+        return render_form(
+            request,
+            values=values,
+            spot_id=spot_id,
+            errors={"name": MSG_DUPLICATE_NAME},
+            status_code=422,
+        )
+    except service.SpotNotFoundError:
+        return render_spot_not_found(request)
+    except SQLAlchemyError:
+        # サービスがロールバック済み。原因はログに残し、入力値を保持して再表示する（1.8）
+        logger.exception("釣り場の保存に失敗しました（spot_id=%s）", spot_id)
+        return render_form(
+            request, values=values, spot_id=spot_id, form_error=MSG_SAVE_FAILED, status_code=500
+        )
+
+    notice = "created" if spot_id is None else "updated"
+    return RedirectResponse(f"/spots?notice={notice}", status_code=303)
+
+
+@router.get("/spots/new", response_class=HTMLResponse)
+def new_page(request: Request) -> HTMLResponse:
+    """新規登録画面（比較対象はチェック済み、1.5）。"""
+    return render_form(request, values=new_form_values())
+
+
+@router.post("/spots")
+def create(request: Request, session: SessionDep, form: FormDep) -> Response:
+    """登録。成功なら 303 で ``/spots?notice=created``（1.3）。"""
+    return save_spot_form(request, session, form, spot_id=None)
+
+
+@router.get("/spots/{spot_id}/edit", response_class=HTMLResponse)
+def edit_page(request: Request, session: SessionDep, spot_id: int) -> HTMLResponse:
+    """編集画面（現在値、5.1）。存在しなければ 404 画面（5.4）。"""
+    spot = service.get_spot(session, spot_id)
+    if spot is None:
+        return render_spot_not_found(request)
+    return render_form(request, values=spot_form_values(spot), spot_id=spot_id)
+
+
+@router.post("/spots/{spot_id}")
+def update(request: Request, session: SessionDep, form: FormDep, spot_id: int) -> Response:
+    """更新。成功なら 303 で ``/spots?notice=updated``（5.2, 5.3, 5.5）。"""
+    return save_spot_form(request, session, form, spot_id=spot_id)
