@@ -26,7 +26,7 @@
   - _Requirements: 3.3, 4.3, 7.2, 7.5, 7.6, 8.3, 9.2, 9.3, 9.4_
 
 - [ ] 2. コア: 純粋な算出・パース・地点解決
-- [ ] 2.1 (P) 距離計算・対象範囲判定・座標丸めと、日の出・日の入りの算出を実装する
+- [x] 2.1 (P) 距離計算・対象範囲判定・座標丸めと、日の出・日の入りの算出を実装する
   - 2 点間の大円距離（km）、日本周辺範囲（`app.core.geo` の `JAPAN_LAT_RANGE` / `JAPAN_LON_RANGE` を使い、数値を重複定義しない）の判定、指定桁での座標丸めを純粋関数で用意する
   - 指定座標・日付の日の出・日の入りを Asia/Tokyo の aware 時刻で返し、算出できない場合は該当値を「値なし」にする
   - 完了状態: 単体テストで、既知の 2 点間距離が許容誤差内に一致し、範囲境界の座標が正しく判定され、東京の既知日の日の出入りが公表値と数分以内で一致し、算出不能を模した場合に None が返る
@@ -150,3 +150,4 @@
 ## Implementation Notes
 - 1.1: pytest は `--import-mode=importlib`（tests/ に `__init__.py` がなく、`tests/spots/test_service.py` などと同名のテストファイルを置くため）。テスト同士の import は不可で、共有はフィクスチャ経由。`tests/conditions/conftest.py` の respx ルーターは autouse でネットワークを遮断する。`.gitignore` は `/data/`（`app/conditions/data/` は管理対象）。共通基盤の API は spot-registry の tasks.md の Implementation Notes を参照
 - 1.2: 公開 DTO は `app/conditions/models.py`（frozen Pydantic）。日時フィールドは naive を拒否し、他のタイムゾーンは JST に変換する。`ConditionsQueryError(code, message)` は4種のコードだけを受け付ける。`__init__.py` での再エクスポートは 5.1 で行う
+- 2.1: `round_coord` は Decimal の ROUND_HALF_UP で丸める。キャッシュキー `lat_key_e` / `lon_key_e` は必ず `round_coord` の結果から作る（例: `int(round(round_coord(lat, d) * 10**d))`）。生の座標に `round()` を直接かけるとキーがずれる（35.685 で 3568 と 3569）
