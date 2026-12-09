@@ -41,7 +41,7 @@
   - _Boundary: TidePhaseCalculator_
   - _Requirements: 6.2, 6.3, 6.5_
 
-- [ ] 2.3 (P) 気象庁潮位表の固定長パーサーを実装する
+- [x] 2.3 (P) 気象庁潮位表の固定長パーサーを実装する
   - 1 行 136 文字を列位置で切り出し、0〜23 時の毎時潮位、YYMMDD、地点記号、満潮・干潮各 4 組（時刻・潮位）を読み取る。空白区切りでは分割しない
   - 空き枠（時刻 9999 / 潮位 999）を満干から除外し、毎時潮位の 999 を「値なし」にし、満干時刻を Asia/Tokyo の aware 時刻にする
   - 短い行、地点記号の不一致、数値化できない列を形式不正として扱う
@@ -151,3 +151,4 @@
 - 1.1: pytest は `--import-mode=importlib`（tests/ に `__init__.py` がなく、`tests/spots/test_service.py` などと同名のテストファイルを置くため）。テスト同士の import は不可で、共有はフィクスチャ経由。`tests/conditions/conftest.py` の respx ルーターは autouse でネットワークを遮断する。`.gitignore` は `/data/`（`app/conditions/data/` は管理対象）。共通基盤の API は spot-registry の tasks.md の Implementation Notes を参照
 - 1.2: 公開 DTO は `app/conditions/models.py`（frozen Pydantic）。日時フィールドは naive を拒否し、他のタイムゾーンは JST に変換する。`ConditionsQueryError(code, message)` は4種のコードだけを受け付ける。`__init__.py` での再エクスポートは 5.1 で行う
 - 2.1: `round_coord` は Decimal の ROUND_HALF_UP で丸める。キャッシュキー `lat_key_e` / `lon_key_e` は必ず `round_coord` の結果から作る（例: `int(round(round_coord(lat, d) * 10**d))`）。生の座標に `round()` を直接かけるとキーがずれる（35.685 で 3568 と 3569）
+- 2.3: 気象庁潮位表の満干時刻は、時 2 文字・分 2 文字をそれぞれ strip して整数にする（例: " 4 8" = 04:08）。design.md の「HHMM 全体を strip して int」は実データでは失敗するので、design への反映が必要。fixture は TK 2025/2026 の実データ 6 行（LF、各 136 文字）。`.gitattributes` で fixture の改行を固定すると安全（未対応）
