@@ -2,7 +2,7 @@
 
 > **前提**: 本機能の実装は spot-registry の共通基盤タスク（1.x: `pyproject.toml`、`app/core` の `features` / `db` / `layout` / `geo` / `time`、`app/main.py` のアプリ骨格と `DEFAULT_FEATURES`）の完了を前提とする。純粋ロジック（タスク 2）・パーサー（2.3、2.4）・外部取得クライアント（3.1、3.2）は DB や機能モジュールの仕組みに依存しないため並行して進められる（`app.core.geo` / `app.core.time` の定数・関数だけは参照する）。キャッシュ（3.3）以降は `Base`・`TZDateTime`・`build_engine` / `build_session_factory` / `init_db`、結線（5.1）は `FeatureModule` と `app.state.session_factory` が必要になる。
 
-- [ ] 1. 基盤: 共通基盤の確認、依存追加、公開 DTO と設定
+- [x] 1. 基盤: 共通基盤の確認、依存追加、公開 DTO と設定
 - [x] 1.1 共通基盤の確認と、本機能のパッケージ骨格・テスト基盤を用意する
   - spot-registry の共通基盤が存在することを確認し、実際の名称を design と照合する: `app.core.features`（`FeatureModule` の `name` / `routers` / `static_mounts` / `nav_items` / `attributions` / `startup_hooks` / `shutdown_hooks`、`StartupHook` / `ShutdownHook`）、`app/main.py` の `DEFAULT_FEATURES`、`app.core.db`（`Base`、`TZDateTime`、`build_engine`、`build_session_factory`、`init_db`、`get_session`、`session_scope`。`SessionLocal` とモジュール大域のエンジンは存在しない）、起動時の `app.state.session_factory`、`app.core.layout.REQUIRED_ATTRIBUTIONS`（キー `open_meteo` / `jma`）、`app.core.geo`（`JAPAN_LAT_RANGE`、`JAPAN_LON_RANGE`、`TIDE_STATION_CODE_PATTERN`）、`app.core.time`（`JST`、`now_jst()`）。存在しない場合は DB・結線に依存するタスク（3.3 以降）を止め、spot-registry の基盤タスク完了を待つ
   - `pyproject.toml` で httpx を開発依存から実行時依存へ移し、実行時依存に astral 3.x を追加する（pydantic-settings が未記載なら追加）。開発依存に respx を追加する
@@ -19,7 +19,7 @@
   - 完了状態: 単体テストで、naive な時刻を渡すと検証エラーになり、ラベル表がすべての列挙値を網羅し、結果モデルを JSON 化すると時刻が `+09:00` 付きで出力される
   - _Requirements: 1.2, 4.5, 10.1, 10.2, 10.3_
 
-- [ ] 1.3 設定と出典情報を定義する
+- [x] 1.3 設定と出典情報を定義する
   - 予報の保存期間（60〜180 分、既定 120）、許容古さ（既定 720 分）、潮位表の否定記録期間（既定 24 時間）、格子点警告距離（既定 5 km）、地点選択上限距離（既定 50 km）、タイムアウト（既定・上限 10 秒）、座標丸め桁（既定 2）、各取得先 URL、地点マスタのパス、User-Agent を環境変数（接頭辞 `LETSFISHING_CONDITIONS_`）から読める設定として定義する
   - 出典の文言・リンク・ライセンスは `app.core.layout.REQUIRED_ATTRIBUTIONS` のキー `open_meteo` / `jma` から写して出典定数（provider `open_meteo` / `jma`）を作る。本機能に文字列を重複定義しない。全出典の一覧取得と、使ったソースだけの出典抽出を用意する
   - 完了状態: 単体テストで、保存期間 30 分などの範囲外設定が検証エラーになり、`LETSFISHING_CONDITIONS_` 接頭辞の環境変数で値を上書きでき、全出典の一覧が Open-Meteo と気象庁の 2 件をこの順で返し、各項目が `REQUIRED_ATTRIBUTIONS` の該当項目と一致する（Open-Meteo は「Weather data by Open-Meteo.com」・CC BY 4.0、気象庁は「出典：気象庁ホームページ（潮位表）を加工して作成」・政府標準利用規約 2.0 を含む）
