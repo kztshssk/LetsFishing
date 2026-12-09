@@ -7,7 +7,8 @@
 
 from app.core.app_factory import create_app
 from app.core.features import FeatureModule
+from app.spots.feature import SPOTS_FEATURE
 
-DEFAULT_FEATURES: list[FeatureModule] = []
+DEFAULT_FEATURES: list[FeatureModule] = [SPOTS_FEATURE]
 
 app = create_app(features=DEFAULT_FEATURES)

@@ -150,7 +150,8 @@ def test_main_module_exposes_default_features_and_app(
 
     main = importlib.reload(main)
     try:
-        assert main.DEFAULT_FEATURES == []
+        # 本 spec 時点の既定機能は釣り場のみ（後続機能は spots の後ろに追加する）
+        assert [feature.name for feature in main.DEFAULT_FEATURES] == ["spots"]
         assert isinstance(main.app, FastAPI)
         assert main.app.state.engine.url.database == db_path.as_posix()
     finally:
