@@ -75,7 +75,7 @@
   - _Depends: 1.2, 2.1_
   - _Requirements: 1.5, 1.6, 1.7, 2.1, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.10, 3.1, 5.3_
 
-- [ ] 3. 釣り場サービス（公開読み取りと書き込み）
+- [x] 3. 釣り場サービス（公開読み取りと書き込み）
 - [x] 3.1 他機能向けの読み取り関数を実装する
   - 全釣り場の一覧、比較対象フラグが有効な釣り場だけの一覧（同じ属性・同じ名前順）、識別子指定の1件取得を実装し、いずれも保存レコードではなく DTO を返す
   - 存在しない識別子の取得は例外ではなく「該当なし」を返す
@@ -83,7 +83,7 @@
   - 名前順で返ること、フラグ無効の釣り場が比較対象一覧に含まれないこと、存在しない識別子で「該当なし」になること、返った DTO を変更しても保存内容が変わらないことを一時データベースのテストで確認できる
   - _Requirements: 4.1, 4.6, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7_
 
-- [ ] 3.2 釣り場の書き込み関数とエラー型を実装する
+- [x] 3.2 釣り場の書き込み関数とエラー型を実装する
   - 登録・更新・比較対象フラグの設定・削除を、1呼び出し1トランザクション（失敗時ロールバック）で実装し、更新日時を日本時間で記録する
   - 名前の重複（自分自身を除く）を事前に確認し、同時登録による一意制約違反も同じ重複エラーに変換する
   - 対象が存在しない更新・フラグ設定・削除では「見つからない」エラーを送出する。データベース障害はそのまま送出する
@@ -157,3 +157,4 @@
 - 1.6: 404 ハンドラは `HTTPException` の detail を使わず汎用メッセージを出す。釣り場の 404 は design どおりルーターが `errors/not_found.html` を `message=` 付き・status 404 で直接描画する。lifespan 終了時に engine.dispose() する。conftest に `test_app` / `client` フィクスチャあり
 - 2.2: SpotRecord の created_at / updated_at には既定値がない。サービスが `now_jst()` で明示的に設定する（テストで monkeypatch するため）
 - 2.3: フォームのエラーキーは name / location / spot_type / sea_bearing_deg / memo / tide_station_override。位置以外のエラー文言は spec に定めがなく実装側で決めた（`app/spots/schemas.py` の `MSG_*`）。メモは前後の空白を除いて保存する
+- 3.2: 書き込み関数（create_spot / update_spot / set_comparison_target / delete_spot）はサービス内で commit / rollback する。ルーターは commit 不要。エラー型は SpotNotFoundError(spot_id)、DuplicateSpotNameError(name)（基底 SpotRegistryError）
