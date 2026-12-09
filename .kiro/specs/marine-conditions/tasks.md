@@ -76,7 +76,7 @@
   - _Requirements: 4.1, 4.2, 4.3, 4.7_
 
 - [ ] 3. 外部取得とキャッシュ
-- [ ] 3.1 (P) Open-Meteo の取得クライアントを実装する
+- [x] 3.1 (P) Open-Meteo の取得クライアントを実装する
   - 気象予報は 1 回の呼び出しで全気象変数を、海洋予報は 1 回の呼び出しで波・うねり・海面高度を、m/s・Asia/Tokyo・開始日・終了日を指定して取得し、本文を返す
   - 429 を利用上限、その他の非 200 を HTTP ステータス、タイムアウトと通信失敗をそれぞれの種別の取得失敗にする。タイムアウトは設定値（10 秒以内）、リトライなし、User-Agent 付き
   - 完了状態: HTTP モックによるテストで、送信クエリに必要なパラメータがすべて含まれ、1 回の取得で呼び出しが 1 回だけ発生し、429・500・タイムアウトがそれぞれの種別のエラーになる
@@ -155,3 +155,4 @@
 - 2.4: `parse_forecast` / `parse_marine` は frozen dataclass（ForecastSeries / MarineSeries、各フィールドは tuple）を返す。`sea_level_cm` は m×100 を 0.1 cm に丸めた値。fixture は 2026-12-10 の実際の応答（35.62, 139.78）を 6 時間分に切り、4 か所を null にしたもの
 - 2.5: `resolve_tide` の結果（TideResolution）では、`hourly_cm` は None の時刻を含まない。MISSING のとき `highs` / `lows` は空のマップなので、assembler は `.get(d, [])` / `.get(t)` で読む。満干の推定は取得期間全体で行い、要求日だけを残す
 - 2.6: 同梱の観測地点マスタは気象庁「潮位表掲載地点一覧表（2026年）」の全 239 地点（度分を小数 4 桁の度に変換）。マスタを別の年版に差し替えるときは test_stations.py の件数（239）も直す。地点コードの形式チェックは registry ではなく service（4.2）で行う。読み込みエラーは StationMasterError(ValueError)
+- 3.1: クライアントの変数一覧（`FORECAST_HOURLY_VARIABLES` / `MARINE_HOURLY_VARIABLES`）とパーサーの一覧（`FORECAST_VARIABLES` / `MARINE_VARIABLES`）は別々に定義している。片方を変えたらもう片方も合わせる。タイムアウトと User-Agent はリクエストごとに付ける
