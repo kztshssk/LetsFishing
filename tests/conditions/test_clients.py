@@ -5,6 +5,10 @@
   - 送信クエリ（変数一覧、m/s、Asia/Tokyo、開始日・終了日）と User-Agent
   - タイムアウトは設定値、リトライなし（呼び出しは常に 1 回）
   - 429 → rate_limited、その他の非 200 → http_status、タイムアウト → timeout、通信失敗 → network
+- JmaTideTableClient（タスク 3.2、要件 4.4, 7.4, 8.3, 10.4）
+  - ``{jma_tide_base_url}/{year}/{station_code}.txt`` を 1 回だけ取得し、本文を ASCII で復号して返す
+  - 404 は「存在しない」として ``None`` を返す（例外にしない）
+  - 429 → rate_limited、その他の非 200 → http_status、タイムアウト → timeout、通信失敗 → network
 """
 
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -15,6 +19,7 @@ import pytest
 import respx
 
 from app.conditions.clients.errors import SourceFetchError
+from app.conditions.clients.jma_tide import JmaTideTableClient
 from app.conditions.clients.open_meteo import OpenMeteoClient
 from app.conditions.settings import ConditionsSettings
 
@@ -233,6 +238,182 @@ async def test_transport_error_is_network_without_retry(
 
     with pytest.raises(SourceFetchError) as exc_info:
         await fetch(client)
+
+    assert exc_info.value.kind == "network"
+    assert exc_info.value.status_code is None
+    assert route.call_count == 1
+
+
+# === JmaTideTableClient（タスク 3.2） ============================================
+
+JMA_BASE_URL = "https://www.data.jma.go.jp/kaiyou/data/db/tide/suisan/txt"
+JMA_TK_2026_URL = f"{JMA_BASE_URL}/2026/TK.txt"
+
+# 潮位表テキスト風の 1 行。クライアントはパースせず本文をそのまま返すので、形式の正しさは問わない
+JMA_LINE = (
+    "  3  6 12 23 38 56 74 91104112115112104 92 78 66 56 50 49 53 63 76 90103"
+    "26 1 1TK 444125 1543107999999999999 9 2  0 2140 49999999999999"
+)
+
+
+@pytest.fixture
+def jma_client(http_client: httpx.AsyncClient, settings: ConditionsSettings) -> JmaTideTableClient:
+    return JmaTideTableClient(http_client, settings)
+
+
+@pytest.mark.anyio
+async def test_jma_fetch_year_returns_body_on_200(
+    jma_client: JmaTideTableClient, http_router: respx.MockRouter
+) -> None:
+    body = JMA_LINE + "\n" + JMA_LINE + "\n"
+    route = http_router.get(JMA_TK_2026_URL).mock(
+        return_value=httpx.Response(200, content=body.encode("ascii"))
+    )
+
+    result = await jma_client.fetch_year("TK", 2026)
+
+    assert result == body
+    assert route.call_count == 1
+
+
+@pytest.mark.anyio
+async def test_jma_url_is_built_from_year_and_station_code(
+    jma_client: JmaTideTableClient, http_router: respx.MockRouter
+) -> None:
+    route = http_router.get(f"{JMA_BASE_URL}/2027/Z1.txt").mock(
+        return_value=httpx.Response(200, content=b"x")
+    )
+
+    assert await jma_client.fetch_year("Z1", 2027) == "x"
+    assert route.call_count == 1
+    assert route.calls.last.request.url.params == httpx.QueryParams()
+
+
+@pytest.mark.anyio
+async def test_jma_base_url_comes_from_settings(
+    http_client: httpx.AsyncClient, http_router: respx.MockRouter
+) -> None:
+    settings = ConditionsSettings(jma_tide_base_url="https://jma.example.test/tide/txt")
+    client = JmaTideTableClient(http_client, settings)
+    route = http_router.get("https://jma.example.test/tide/txt/2026/TK.txt").mock(
+        return_value=httpx.Response(200, content=b"J")
+    )
+
+    assert await client.fetch_year("TK", 2026) == "J"
+    assert route.call_count == 1
+
+
+@pytest.mark.anyio
+async def test_jma_request_has_user_agent_and_configured_timeout(
+    jma_client: JmaTideTableClient, http_router: respx.MockRouter
+) -> None:
+    route = http_router.get(JMA_TK_2026_URL).mock(return_value=httpx.Response(200, content=b""))
+
+    await jma_client.fetch_year("TK", 2026)
+
+    request = route.calls.last.request
+    assert request.headers["User-Agent"] == "LetsFishing-test/1.0"
+    assert request.extensions["timeout"] == {
+        "connect": 7.5,
+        "read": 7.5,
+        "write": 7.5,
+        "pool": 7.5,
+    }
+
+
+@pytest.mark.anyio
+async def test_jma_body_is_decoded_as_ascii_with_replacement(
+    jma_client: JmaTideTableClient, http_router: respx.MockRouter
+) -> None:
+    # Content-Type に別の charset が書かれていても ASCII として復号し、不正バイトは置換する
+    http_router.get(JMA_TK_2026_URL).mock(
+        return_value=httpx.Response(
+            200,
+            content=b"AB\xff\x80CD",
+            headers={"Content-Type": "text/plain; charset=utf-8"},
+        )
+    )
+
+    result = await jma_client.fetch_year("TK", 2026)
+
+    assert result == "AB\ufffd\ufffdCD"
+
+
+@pytest.mark.anyio
+async def test_jma_404_returns_none_without_retry(
+    jma_client: JmaTideTableClient, http_router: respx.MockRouter
+) -> None:
+    route = http_router.get(JMA_TK_2026_URL).mock(
+        return_value=httpx.Response(404, text="Not Found")
+    )
+
+    result = await jma_client.fetch_year("TK", 2026)
+
+    assert result is None
+    assert route.call_count == 1
+
+
+@pytest.mark.anyio
+async def test_jma_429_is_rate_limited_without_retry(
+    jma_client: JmaTideTableClient, http_router: respx.MockRouter
+) -> None:
+    route = http_router.get(JMA_TK_2026_URL).mock(return_value=httpx.Response(429))
+
+    with pytest.raises(SourceFetchError) as exc_info:
+        await jma_client.fetch_year("TK", 2026)
+
+    assert exc_info.value.kind == "rate_limited"
+    assert exc_info.value.status_code == 429
+    assert route.call_count == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status", [500, 400, 403, 503, 204])
+async def test_jma_other_non_200_is_http_status_without_retry(
+    jma_client: JmaTideTableClient, http_router: respx.MockRouter, status: int
+) -> None:
+    route = http_router.get(JMA_TK_2026_URL).mock(return_value=httpx.Response(status))
+
+    with pytest.raises(SourceFetchError) as exc_info:
+        await jma_client.fetch_year("TK", 2026)
+
+    assert exc_info.value.kind == "http_status"
+    assert exc_info.value.status_code == status
+    assert route.call_count == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "exc", [httpx.ReadTimeout("read timed out"), httpx.ConnectTimeout("connect timed out")]
+)
+async def test_jma_timeout_is_timeout_without_retry(
+    jma_client: JmaTideTableClient,
+    http_router: respx.MockRouter,
+    exc: httpx.TimeoutException,
+) -> None:
+    route = http_router.get(JMA_TK_2026_URL).mock(side_effect=exc)
+
+    with pytest.raises(SourceFetchError) as exc_info:
+        await jma_client.fetch_year("TK", 2026)
+
+    assert exc_info.value.kind == "timeout"
+    assert exc_info.value.status_code is None
+    assert route.call_count == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "exc", [httpx.ConnectError("connection refused"), httpx.RemoteProtocolError("bad")]
+)
+async def test_jma_transport_error_is_network_without_retry(
+    jma_client: JmaTideTableClient,
+    http_router: respx.MockRouter,
+    exc: httpx.TransportError,
+) -> None:
+    route = http_router.get(JMA_TK_2026_URL).mock(side_effect=exc)
+
+    with pytest.raises(SourceFetchError) as exc_info:
+        await jma_client.fetch_year("TK", 2026)
 
     assert exc_info.value.kind == "network"
     assert exc_info.value.status_code is None
