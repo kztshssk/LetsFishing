@@ -59,7 +59,7 @@
   - _Boundary: OpenMeteoParsers_
   - _Requirements: 1.2, 2.1, 2.3, 3.1, 3.2, 3.4, 5.1, 8.5_
 
-- [ ] 2.5 潮位ソースの決定とフォールバック時の満干推定を実装する
+- [x] 2.5 潮位ソースの決定とフォールバック時の満干推定を実装する
   - 要求日すべてが気象庁データで揃う場合だけ気象庁（潮位表基準面）を採用し、1 日でも欠ける場合は期間全体を海洋予報の海面高度（平均海面）に切り替え、どちらもなければ潮汐を欠損にする
   - フォールバック理由（地点なし、未掲載、取得失敗、形式不正、日付欠け）と基準面ラベルを潮汐情報に設定する
   - フォールバック時は取得窓全体の時間別系列の極大・極小から満干を推定し、要求日に入るものだけを推定値として返す
@@ -153,3 +153,4 @@
 - 2.1: `round_coord` は Decimal の ROUND_HALF_UP で丸める。キャッシュキー `lat_key_e` / `lon_key_e` は必ず `round_coord` の結果から作る（例: `int(round(round_coord(lat, d) * 10**d))`）。生の座標に `round()` を直接かけるとキーがずれる（35.685 で 3568 と 3569）
 - 2.3: 気象庁潮位表の満干時刻は、時 2 文字・分 2 文字をそれぞれ strip して整数にする（例: " 4 8" = 04:08）。design.md の「HHMM 全体を strip して int」は実データでは失敗するので、design への反映が必要。fixture は TK 2025/2026 の実データ 6 行（LF、各 136 文字）。`.gitattributes` で fixture の改行を固定すると安全（未対応）
 - 2.4: `parse_forecast` / `parse_marine` は frozen dataclass（ForecastSeries / MarineSeries、各フィールドは tuple）を返す。`sea_level_cm` は m×100 を 0.1 cm に丸めた値。fixture は 2026-12-10 の実際の応答（35.62, 139.78）を 6 時間分に切り、4 か所を null にしたもの
+- 2.5: `resolve_tide` の結果（TideResolution）では、`hourly_cm` は None の時刻を含まない。MISSING のとき `highs` / `lows` は空のマップなので、assembler は `.get(d, [])` / `.get(t)` で読む。満干の推定は取得期間全体で行い、要求日だけを残す
