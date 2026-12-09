@@ -222,3 +222,59 @@ def edit_page(request: Request, session: SessionDep, spot_id: int) -> HTMLRespon
 def update(request: Request, session: SessionDep, form: FormDep, spot_id: int) -> Response:
     """更新。成功なら 303 で ``/spots?notice=updated``（5.2, 5.3, 5.5）。"""
     return save_spot_form(request, session, form, spot_id=spot_id)
+
+
+# --- 一覧での比較対象フラグ切り替えと削除（htmx、4.5, 6.1〜6.4） -------------------------------
+
+# 一覧の再読込先。htmx はレスポンスヘッダー ``HX-Redirect`` を受けるとこの URL へ遷移する
+LIST_URL_DELETED = "/spots?notice=deleted"
+LIST_URL_NOT_FOUND = "/spots?notice=not_found"
+
+# 比較対象フラグの目標値（form フィールド ``value``）。「切り替え」ではなく目標値を受ける
+COMPARISON_TARGET_VALUES: dict[str, bool] = {"true": True, "false": False}
+
+MSG_INVALID_COMPARISON_VALUE = "比較対象フラグの値が不正です"
+MSG_OPERATION_FAILED = "処理できませんでした。時間をおいて再度お試しください"
+
+
+def hx_redirect(url: str, status_code: int = 200) -> Response:
+    """htmx に一覧の再読込を指示する（``HX-Redirect``）。"""
+    return Response(status_code=status_code, headers={"HX-Redirect": url})
+
+
+@router.post("/spots/{spot_id}/comparison-target")
+def set_comparison_target(
+    request: Request, session: SessionDep, form: FormDep, spot_id: int
+) -> Response:
+    """比較対象フラグを目標値に保存し、その行の部分 HTML を返す（4.5）。
+
+    対象がなければ 404 + ``HX-Redirect: /spots?notice=not_found``（6.4）。
+    """
+    value = COMPARISON_TARGET_VALUES.get(form.get("value", ""))
+    if value is None:
+        return Response(MSG_INVALID_COMPARISON_VALUE, status_code=422, media_type="text/plain")
+    try:
+        spot = service.set_comparison_target(session, spot_id, value)
+    except service.SpotNotFoundError:
+        return hx_redirect(LIST_URL_NOT_FOUND, status_code=404)
+    except SQLAlchemyError:
+        # サービスがロールバック済み。原因はログに残し、共通の 500 応答を返す
+        logger.exception("比較対象フラグの保存に失敗しました（spot_id=%s）", spot_id)
+        return Response(MSG_OPERATION_FAILED, status_code=500, media_type="text/plain")
+    return templates.TemplateResponse(request, "spots/partials/spot_row.html", {"spot": spot})
+
+
+@router.delete("/spots/{spot_id}")
+def delete(session: SessionDep, spot_id: int) -> Response:
+    """削除して一覧を再読込させる（6.2）。対象がなければ ``notice=not_found`` で再読込（6.4）。
+
+    確認と取り消し（6.1, 6.3）は削除ボタンの ``hx-confirm`` がクライアント側で行う。
+    """
+    try:
+        service.delete_spot(session, spot_id)
+    except service.SpotNotFoundError:
+        return hx_redirect(LIST_URL_NOT_FOUND)
+    except SQLAlchemyError:
+        logger.exception("釣り場の削除に失敗しました（spot_id=%s）", spot_id)
+        return Response(MSG_OPERATION_FAILED, status_code=500, media_type="text/plain")
+    return hx_redirect(LIST_URL_DELETED)

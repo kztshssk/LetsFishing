@@ -870,3 +870,196 @@ def test_update_db_failure_rerenders_with_message_and_logs(
     assert f'action="/spots/{spot.id}"' in form_tag(html)
     assert 'value="変更後"' in input_tag(html, "name")
     assert _db_error_records(caplog), "DB 障害が app.* ロガーに記録されていません"
+
+
+# --- 比較対象フラグの切り替え（4.5, 6.4） ---------------------------------------------------
+
+
+def checkbox_tag(row_html: str) -> str:
+    match = re.search(r'<input type="checkbox"[^>]*>', row_html, re.S)
+    assert match, "比較対象のチェックボックスがありません"
+    return match.group(0)
+
+
+@pytest.mark.parametrize(
+    ("initial", "value", "expected"),
+    [(True, "false", False), (False, "true", True)],
+)
+def test_toggle_comparison_target_saves_value_and_returns_row_partial(
+    spots_app: FastAPI,
+    spots_client: TestClient,
+    initial: bool,
+    value: str,
+    expected: bool,
+) -> None:
+    spot = add_spot(spots_app, is_comparison_target=initial)
+    other = add_spot(spots_app, name="別の釣り場", is_comparison_target=initial)
+
+    response = spots_client.post(f"/spots/{spot.id}/comparison-target", data={"value": value})
+
+    assert response.status_code == 200
+    html = response.text
+    # 行の部分 HTML だけを返す（共通レイアウトや他の行は含まない）
+    assert html.lstrip().startswith(f'<tr id="spot-row-{spot.id}">')
+    assert html.count("<tr") == 1
+    assert "<html" not in html
+    assert "城ヶ島堤防" in html
+    checkbox = checkbox_tag(html)
+    assert (" checked" in checkbox) is expected
+    next_value = "false" if expected else "true"
+    assert f'hx-vals=\'{{"value": "{next_value}"}}\'' in checkbox
+    assert f'hx-post="/spots/{spot.id}/comparison-target"' in checkbox
+
+    saved = get_spot(spots_app, spot.id)
+    assert saved is not None and saved.is_comparison_target is expected
+    unchanged = get_spot(spots_app, other.id)
+    assert unchanged is not None and unchanged.is_comparison_target is initial
+
+
+def test_toggle_comparison_target_is_idempotent(
+    spots_app: FastAPI, spots_client: TestClient
+) -> None:
+    spot = add_spot(spots_app, is_comparison_target=True)
+
+    for _ in range(2):
+        response = spots_client.post(f"/spots/{spot.id}/comparison-target", data={"value": "false"})
+        assert response.status_code == 200
+
+    saved = get_spot(spots_app, spot.id)
+    assert saved is not None and saved.is_comparison_target is False
+
+
+def test_toggle_reflected_in_list(spots_app: FastAPI, spots_client: TestClient) -> None:
+    spot = add_spot(spots_app, is_comparison_target=True)
+
+    spots_client.post(f"/spots/{spot.id}/comparison-target", data={"value": "false"})
+
+    row = row_for(spots_client.get("/spots").text, spot.id)
+    assert " checked" not in checkbox_tag(row)
+
+
+@pytest.mark.parametrize("data", [{}, {"value": ""}, {"value": "yes"}, {"value": "TRUE!"}])
+def test_toggle_with_invalid_value_returns_422_and_does_not_save(
+    spots_app: FastAPI, spots_client: TestClient, data: dict[str, str]
+) -> None:
+    spot = add_spot(spots_app, is_comparison_target=True)
+
+    response = spots_client.post(f"/spots/{spot.id}/comparison-target", data=data)
+
+    assert response.status_code == 422
+    saved = get_spot(spots_app, spot.id)
+    assert saved is not None and saved.is_comparison_target is True
+
+
+def test_toggle_missing_spot_redirects_list_with_not_found(spots_client: TestClient) -> None:
+    response = spots_client.post(
+        "/spots/9999/comparison-target", data={"value": "true"}, follow_redirects=False
+    )
+
+    assert response.status_code == 404
+    assert response.headers["HX-Redirect"] == "/spots?notice=not_found"
+
+
+def test_toggle_deleted_spot_redirects_list_with_not_found(
+    spots_app: FastAPI, spots_client: TestClient
+) -> None:
+    spot = add_spot(spots_app)
+    delete_spot(spots_app, spot.id)  # 他の利用者が先に削除した
+
+    response = spots_client.post(f"/spots/{spot.id}/comparison-target", data={"value": "false"})
+
+    assert response.status_code == 404
+    assert response.headers["HX-Redirect"] == "/spots?notice=not_found"
+    assert NOTICE_MESSAGES["not_found"] in status_region(
+        spots_client.get(response.headers["HX-Redirect"]).text
+    )
+
+
+def test_toggle_db_failure_returns_500_and_logs(
+    spots_app: FastAPI,
+    spots_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    spot = add_spot(spots_app, is_comparison_target=True)
+    monkeypatch.setattr(service, "set_comparison_target", _raise_operational_error)
+
+    with caplog.at_level(logging.ERROR, logger="app"):
+        response = spots_client.post(f"/spots/{spot.id}/comparison-target", data={"value": "false"})
+
+    assert response.status_code == 500
+    assert "HX-Redirect" not in response.headers
+    assert _db_error_records(caplog), "DB 障害が app.* ロガーに記録されていません"
+
+
+# --- 削除（6.1〜6.4） ----------------------------------------------------------------------
+
+
+def test_delete_button_requires_confirmation(spots_app: FastAPI, spots_client: TestClient) -> None:
+    spot = add_spot(spots_app, name="城ヶ島堤防")
+
+    row = row_for(spots_client.get("/spots").text, spot.id)
+
+    match = re.search(r"<button\b[^>]*>削除</button>", row, re.S)
+    assert match, "削除ボタンがありません"
+    button = match.group(0)
+    assert f'hx-delete="/spots/{spot.id}"' in button
+    # 取り消した場合は htmx がリクエストを送らない（6.3）
+    assert 'hx-confirm="「城ヶ島堤防」を削除しますか？"' in button
+
+
+def test_delete_removes_spot_and_redirects_list_with_notice(
+    spots_app: FastAPI, spots_client: TestClient
+) -> None:
+    spot = add_spot(spots_app, name="城ヶ島堤防")
+    other = add_spot(spots_app, name="別の釣り場")
+
+    response = spots_client.delete(f"/spots/{spot.id}", follow_redirects=False)
+
+    assert response.status_code == 200
+    assert response.headers["HX-Redirect"] == "/spots?notice=deleted"
+    assert get_spot(spots_app, spot.id) is None
+    assert [s.id for s in all_spots(spots_app)] == [other.id]
+
+    html = spots_client.get(response.headers["HX-Redirect"]).text
+    assert NOTICE_MESSAGES["deleted"] in status_region(html)
+    assert f'id="spot-row-{spot.id}"' not in html
+    assert spot.id not in [item["id"] for item in map_data(html)]
+
+
+def test_delete_missing_spot_redirects_list_with_not_found(spots_client: TestClient) -> None:
+    response = spots_client.delete("/spots/9999", follow_redirects=False)
+
+    assert response.status_code == 200
+    assert response.headers["HX-Redirect"] == "/spots?notice=not_found"
+
+
+def test_delete_twice_second_redirects_with_not_found(
+    spots_app: FastAPI, spots_client: TestClient
+) -> None:
+    spot = add_spot(spots_app)
+
+    first = spots_client.delete(f"/spots/{spot.id}")
+    second = spots_client.delete(f"/spots/{spot.id}")
+
+    assert first.headers["HX-Redirect"] == "/spots?notice=deleted"
+    assert second.status_code == 200
+    assert second.headers["HX-Redirect"] == "/spots?notice=not_found"
+
+
+def test_delete_db_failure_returns_500_and_logs(
+    spots_app: FastAPI,
+    spots_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    spot = add_spot(spots_app)
+    monkeypatch.setattr(service, "delete_spot", _raise_operational_error)
+
+    with caplog.at_level(logging.ERROR, logger="app"):
+        response = spots_client.delete(f"/spots/{spot.id}")
+
+    assert response.status_code == 500
+    assert "HX-Redirect" not in response.headers
+    assert get_spot(spots_app, spot.id) is not None
+    assert _db_error_records(caplog), "DB 障害が app.* ロガーに記録されていません"

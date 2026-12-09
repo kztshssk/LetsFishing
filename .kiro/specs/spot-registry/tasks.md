@@ -90,7 +90,7 @@
   - 重複名の登録・更新が重複エラーになり、自分自身の名前のままの更新が成功し、観測地点コードを空にした更新で上書きが解除され、存在しない識別子で「見つからない」エラーになることをテストで確認できる
   - _Requirements: 1.3, 1.6, 1.7, 2.2, 4.5, 5.2, 5.3, 5.4, 5.5, 6.2, 6.4_
 
-- [ ] 4. 地図スクリプトと釣り場画面
+- [x] 4. 地図スクリプトと釣り場画面
 - [x] 4.1 (P) 地図による位置・方位入力と一覧マーカーのスクリプトを実装する
   - OSM 標準タイルと「© OpenStreetMap contributors」の帰属表示（著作権ページへのリンク付き）を持つ基本地図を作る。初期表示は日本全体とし、タイルの先読み・オフライン保存の仕組みは使わない
   - フォーム用の地図: クリックでマーカー設置と緯度経度欄への反映、ドラッグで更新、方位欄の入力で釣り場から方位方向への矢印を再描画、「地図で方位を指定」の後のクリックで方位を整数度で算出して方位欄に反映、位置未指定なら案内だけを表示する。既存値（編集時や再表示時）からマーカーと矢印を復元する
@@ -115,7 +115,7 @@
   - 登録→一覧表示、検証エラー時に全エラーと入力値が残ること、編集画面に現在値が入っていること、観測地点コードを空にした更新で解除されること、障害を模擬したときに 500 と保存失敗メッセージが出ること、存在しない釣り場で 404 になることを HTTP テストで確認できる
   - _Requirements: 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 2.2, 2.9, 3.2, 5.1, 5.2, 5.3, 5.4, 5.5_
 
-- [ ] 4.4 一覧での比較対象フラグ切り替えと削除を実装する
+- [x] 4.4 一覧での比較対象フラグ切り替えと削除を実装する
   - 一覧の比較対象チェックで目標値を送信し、保存後にその行だけを部分更新で差し替える
   - 削除ボタンは送信前に確認を求め、取り消した場合は何も送らない。削除成功時と対象が既にない場合は、それぞれの通知付きで一覧を再読込させる
   - 存在しない釣り場のフラグ切り替えも「見つからない」通知付きで一覧を再読込させる
@@ -160,3 +160,4 @@
 - 3.2: 書き込み関数（create_spot / update_spot / set_comparison_target / delete_spot）はサービス内で commit / rollback する。ルーターは commit 不要。エラー型は SpotNotFoundError(spot_id)、DuplicateSpotNameError(name)（基底 SpotRegistryError）
 - 4.1: spot_map.js の契約: `window.SpotMap.{createBaseMap, initSpotFormMap, initSpotListMap, computeBearingDeg}`。Leaflet（`L`）を先に `head_extra` で読み込む。フォームの既定 ID は spot-form-map / lat / lon / sea_bearing_deg / pick-bearing / map-guidance（案内要素は `hidden` 付きで描画）。一覧の釣り場オブジェクトは `{id, name, lat, lon, spot_type_label, sea_bearing_deg, edit_url}` で、テンプレート側が埋め込み JSON を parse して `initSpotListMap(elementId, spots)` に渡す。JS のテストは `node --test tests/spots/`（pytest からも実行）
 - 4.2: `app/spots/router.py` の `router`（GET /spots）と `NOTICE_MESSAGES`。テスト用の `spots_app` / `spots_client` フィクスチャは `tests/spots/test_routes.py` 内にある。行の部分テンプレートはチェックボックスが `hx-post="/spots/{id}/comparison-target"`（フィールド `value` に目標値 true/false）、削除ボタンが `hx-delete="/spots/{id}"`。4.4 はエンドポイントを足すだけでよい
+- 4.4: フラグ切り替えで送れる値は "true" / "false" だけで、それ以外は 422。DB 障害は plain text の 500 を返す（core に共通の 500 画面はない）。失敗時は htmx が行を差し替えないため、チェックボックスの表示と保存値がずれうる（未対応）
