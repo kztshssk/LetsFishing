@@ -121,7 +121,7 @@
   - 完了状態: テストで、同じ地点・年の潮位表への 2 回目の要求で外部呼び出しが発生せず、404 後 24 時間以内は再要求されず、全ソース失敗でも例外なく結果が返る
   - _Requirements: 1.1, 4.1, 4.2, 5.1, 7.4, 7.5, 8.2, 8.4_
 
-- [ ] 5. 統合と検証
+- [x] 5. 統合と検証
 - [x] 5.1 機能モジュールとしての結線と依存提供を実装する
   - `app/conditions/feature.py` に、`app.conditions.orm` をインポートしてキャッシュテーブルを登録し、`CONDITIONS_FEATURE = FeatureModule(name="conditions", startup_hooks=(init_conditions_service,), shutdown_hooks=(close_conditions_service,))` を定義する
   - 起動フックは設定・地点マスタ・アプリ単位の httpx 非同期クライアント・`ConditionsCache(app.state.session_factory)` を組み立て、サービスを `app.state.conditions_service` に置く。終了フックは httpx クライアントを閉じる。モジュール大域のシングルトンは持たない
@@ -141,7 +141,7 @@
   - 完了状態: 結合テストがすべてネットワークに出ずに通過する
   - _Requirements: 1.1, 2.1, 2.2, 3.1, 3.2, 3.3, 4.1, 4.2, 4.3, 4.4, 5.1, 5.2, 5.3, 6.5, 7.1, 7.3, 7.4, 7.5, 7.6, 8.1, 8.2, 8.3, 8.4, 9.1_
 
-- [ ] 5.3 契約と境界の検査テストを実装する
+- [x] 5.3 契約と境界の検査テストを実装する
   - 結果全体の JSON スキーマのスナップショットを保存し、形式の版を変えずにスキーマが変わったらテストが失敗するようにする
   - 条件データパッケージが釣り場・比較のパッケージをインポートしていないことを静的に検査する
   - 完了状態: スナップショットテストと境界検査テストが通過し、試しにフィールド名を変えるとスナップショットテストが失敗する
@@ -163,3 +163,4 @@
 - 4.3: `get_conditions(*, lat, lon, start_date, end_date, tide_station_code=None) -> MarineConditions` が完成した。ログは `app.conditions` ロガーに、外部呼び出し1回ごとに出す（成功は INFO、失敗は WARNING）。キャッシュ（DB）の例外は捕捉せず上に伝える（design の範囲内）
 - 5.1: `DEFAULT_FEATURES = [SPOTS_FEATURE, CONDITIONS_FEATURE]`。起動フックは `app.state.conditions_service` と `app.state.conditions_http_client` を作る（ネットワークには出ない）。下流は `app.conditions.dependencies.get_conditions_service` を Depends で使い、テストでは dependency_overrides で差し替える
 - 5.2: 全体を通す結合テストは `tests/conditions/test_integration.py`。時計は `app.conditions.feature.ConditionsService` を monkeypatch して partial(clock=...) で差し込む（feature に時計を渡す口はない）。予報・海洋の fixture は、テスト内で 2025-12-30 の取得期間に時刻をずらして使う
+- 5.3: 結果のスキーマのスナップショットは `tests/conditions/fixtures/marine_conditions_schema_v{SCHEMA_VERSION}.json`。DTO の docstring（description）を変えただけでも失敗する。版を上げるか、同じ版のファイルを消してから `UPDATE_SCHEMA_SNAPSHOT=1` で作り直す（既存のファイルは上書きされない）

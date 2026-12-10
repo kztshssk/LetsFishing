@@ -1,0 +1,712 @@
+{
+  "schema": {
+    "$defs": {
+      "Attribution": {
+        "description": "出典情報。",
+        "properties": {
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          },
+          "provider": {
+            "enum": [
+              "open_meteo",
+              "jma"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "text",
+          "url",
+          "license"
+        ],
+        "title": "Attribution",
+        "type": "object"
+      },
+      "ConditionsQuery": {
+        "description": "要求値のエコー。",
+        "properties": {
+          "end_date": {
+            "format": "date",
+            "title": "End Date",
+            "type": "string"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "start_date": {
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          },
+          "tide_station_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tide Station Code"
+          }
+        },
+        "required": [
+          "lat",
+          "lon",
+          "start_date",
+          "end_date",
+          "tide_station_code"
+        ],
+        "title": "ConditionsQuery",
+        "type": "object"
+      },
+      "DailyConditions": {
+        "description": "1 日ごとの条件。",
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "high_tides": {
+            "items": {
+              "$ref": "#/$defs/TideExtreme"
+            },
+            "title": "High Tides",
+            "type": "array"
+          },
+          "low_tides": {
+            "items": {
+              "$ref": "#/$defs/TideExtreme"
+            },
+            "title": "Low Tides",
+            "type": "array"
+          },
+          "moon_age_days": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moon Age Days"
+          },
+          "sunrise": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sunrise"
+          },
+          "sunset": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sunset"
+          },
+          "tide_phase": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TidePhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "date",
+          "sunrise",
+          "sunset",
+          "moon_age_days",
+          "tide_phase",
+          "high_tides",
+          "low_tides"
+        ],
+        "title": "DailyConditions",
+        "type": "object"
+      },
+      "HourlyConditions": {
+        "description": "1 時間ごとの条件。",
+        "properties": {
+          "precipitation_mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precipitation Mm"
+          },
+          "swell_wave_direction_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swell Wave Direction Deg"
+          },
+          "swell_wave_height_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swell Wave Height M"
+          },
+          "swell_wave_period_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swell Wave Period S"
+          },
+          "tide_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tide Cm"
+          },
+          "time": {
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          },
+          "wave_direction_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Direction Deg"
+          },
+          "wave_height_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Height M"
+          },
+          "wave_period_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Period S"
+          },
+          "weather_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weather Code"
+          },
+          "wind_direction_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wind Direction Deg"
+          },
+          "wind_gust_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wind Gust Ms"
+          },
+          "wind_speed_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wind Speed Ms"
+          }
+        },
+        "required": [
+          "time",
+          "wind_speed_ms",
+          "wind_direction_deg",
+          "wind_gust_ms",
+          "precipitation_mm",
+          "weather_code",
+          "wave_height_m",
+          "wave_direction_deg",
+          "wave_period_s",
+          "swell_wave_height_m",
+          "swell_wave_direction_deg",
+          "swell_wave_period_s",
+          "tide_cm"
+        ],
+        "title": "HourlyConditions",
+        "type": "object"
+      },
+      "MarineGridPoint": {
+        "description": "海洋予報が実際に使った格子点。",
+        "properties": {
+          "distance_km": {
+            "title": "Distance Km",
+            "type": "number"
+          },
+          "far_threshold_km": {
+            "title": "Far Threshold Km",
+            "type": "number"
+          },
+          "is_far": {
+            "title": "Is Far",
+            "type": "boolean"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lon",
+          "distance_km",
+          "is_far",
+          "far_threshold_km"
+        ],
+        "title": "MarineGridPoint",
+        "type": "object"
+      },
+      "SourceKind": {
+        "description": "取得ソースの種別。",
+        "enum": [
+          "forecast",
+          "marine",
+          "tide"
+        ],
+        "title": "SourceKind",
+        "type": "string"
+      },
+      "SourceState": {
+        "description": "ソースの取得状態。",
+        "enum": [
+          "ok",
+          "missing",
+          "fallback"
+        ],
+        "title": "SourceState",
+        "type": "string"
+      },
+      "SourceStatus": {
+        "description": "ソースごとの取得状態。",
+        "properties": {
+          "fetched_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At"
+          },
+          "is_stale": {
+            "title": "Is Stale",
+            "type": "boolean"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "source": {
+            "$ref": "#/$defs/SourceKind"
+          },
+          "state": {
+            "$ref": "#/$defs/SourceState"
+          }
+        },
+        "required": [
+          "source",
+          "state",
+          "fetched_at",
+          "is_stale",
+          "message"
+        ],
+        "title": "SourceStatus",
+        "type": "object"
+      },
+      "StationSelection": {
+        "description": "潮位観測地点の選択方法。",
+        "enum": [
+          "override",
+          "nearest"
+        ],
+        "title": "StationSelection",
+        "type": "string"
+      },
+      "TideDatum": {
+        "description": "潮位の基準面。",
+        "enum": [
+          "jma_tide_table_datum",
+          "msl"
+        ],
+        "title": "TideDatum",
+        "type": "string"
+      },
+      "TideExtreme": {
+        "description": "満潮・干潮の 1 回分。",
+        "properties": {
+          "estimated": {
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "tide_cm": {
+            "title": "Tide Cm",
+            "type": "number"
+          },
+          "time": {
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time",
+          "tide_cm",
+          "estimated"
+        ],
+        "title": "TideExtreme",
+        "type": "object"
+      },
+      "TideFallbackReason": {
+        "description": "気象庁の潮位を使わなかった理由。",
+        "enum": [
+          "no_station_in_range",
+          "station_not_published",
+          "fetch_failed",
+          "invalid_format",
+          "dates_not_covered"
+        ],
+        "title": "TideFallbackReason",
+        "type": "string"
+      },
+      "TideInfo": {
+        "description": "潮汐データの出どころと基準面。",
+        "properties": {
+          "datum": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TideDatum"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "datum_label_ja": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datum Label Ja"
+          },
+          "fallback_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TideFallbackReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TideSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "station": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TideStationRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "datum",
+          "datum_label_ja",
+          "station",
+          "fallback_reason"
+        ],
+        "title": "TideInfo",
+        "type": "object"
+      },
+      "TidePhase": {
+        "description": "潮回り。",
+        "enum": [
+          "spring",
+          "middle",
+          "neap",
+          "long",
+          "young"
+        ],
+        "title": "TidePhase",
+        "type": "string"
+      },
+      "TideSource": {
+        "description": "潮位の出どころ。",
+        "enum": [
+          "jma",
+          "open_meteo"
+        ],
+        "title": "TideSource",
+        "type": "string"
+      },
+      "TideStationRef": {
+        "description": "潮位観測地点の参照。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "distance_km": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance Km"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "selection": {
+            "$ref": "#/$defs/StationSelection"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "lat",
+          "lon",
+          "distance_km",
+          "selection"
+        ],
+        "title": "TideStationRef",
+        "type": "object"
+      }
+    },
+    "description": "条件データの結果全体（1 要求 = 1 集約）。",
+    "properties": {
+      "attributions": {
+        "items": {
+          "$ref": "#/$defs/Attribution"
+        },
+        "title": "Attributions",
+        "type": "array"
+      },
+      "daily": {
+        "items": {
+          "$ref": "#/$defs/DailyConditions"
+        },
+        "title": "Daily",
+        "type": "array"
+      },
+      "generated_at": {
+        "format": "date-time",
+        "title": "Generated At",
+        "type": "string"
+      },
+      "hourly": {
+        "items": {
+          "$ref": "#/$defs/HourlyConditions"
+        },
+        "title": "Hourly",
+        "type": "array"
+      },
+      "marine_grid": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/MarineGridPoint"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "query": {
+        "$ref": "#/$defs/ConditionsQuery"
+      },
+      "schema_version": {
+        "title": "Schema Version",
+        "type": "string"
+      },
+      "sources": {
+        "items": {
+          "$ref": "#/$defs/SourceStatus"
+        },
+        "title": "Sources",
+        "type": "array"
+      },
+      "tide": {
+        "$ref": "#/$defs/TideInfo"
+      },
+      "timezone": {
+        "const": "Asia/Tokyo",
+        "title": "Timezone",
+        "type": "string"
+      }
+    },
+    "required": [
+      "schema_version",
+      "query",
+      "generated_at",
+      "timezone",
+      "hourly",
+      "daily",
+      "marine_grid",
+      "tide",
+      "sources",
+      "attributions"
+    ],
+    "title": "MarineConditions",
+    "type": "object"
+  },
+  "schema_version": "1.0"
+}
