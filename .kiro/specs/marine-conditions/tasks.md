@@ -100,7 +100,7 @@
   - _Requirements: 7.1, 7.3, 7.4, 7.5, 7.6, 7.7_
 
 - [ ] 4. 組み立てと公開サービス
-- [ ] 4.1 結果の組み立てを実装する
+- [x] 4.1 結果の組み立てを実装する
   - 期間の各日 0〜23 時の行を作り、気象・波・潮位の系列を時刻で突き合わせ、系列にない時刻は「値なし」にする
   - 日別に日の出入り・月齢・潮回り・満干を詰める。算出値は外部ソースの成否に関係なく必ず入れる
   - 格子点の距離と遠方フラグ、ソースごとの状態（取得時刻・古さ・理由）、使ったソースの出典、要求値のエコー、形式の版を設定する
@@ -157,3 +157,4 @@
 - 2.6: 同梱の観測地点マスタは気象庁「潮位表掲載地点一覧表（2026年）」の全 239 地点（度分を小数 4 桁の度に変換）。マスタを別の年版に差し替えるときは test_stations.py の件数（239）も直す。地点コードの形式チェックは registry ではなく service（4.2）で行う。読み込みエラーは StationMasterError(ValueError)
 - 3.1: クライアントの変数一覧（`FORECAST_HOURLY_VARIABLES` / `MARINE_HOURLY_VARIABLES`）とパーサーの一覧（`FORECAST_VARIABLES` / `MARINE_VARIABLES`）は別々に定義している。片方を変えたらもう片方も合わせる。タイムアウトと User-Agent はリクエストごとに付ける
 - 3.3: キャッシュのキーは `app.conditions.cache.coord_key(value, decimals)` で作る（round_coord を使う。service 4.2 はこれを使うこと）。`ConditionsCache` は同期 Session（session_scope）で動くので、async の service から呼ぶときは design に従ってスレッドに逃がす。404 の記録は TTL ちょうどで無効
+- 4.1: 【設計の不足・未解決】要件 8.1 は潮汐ソースの取得時刻も求めているが、design の `JmaTideLoad` / `TideResolution` / `assemble` には気象庁潮位表の取得時刻を運ぶ経路がない。そのため、気象庁の潮位を使うときの TIDE の SourceStatus は `fetched_at=None`, `is_stale=False` になる。フォールバック潮位の場合は、海洋予報の fetched_at / is_stale を引き継ぐ。修正案は、JmaTideLoad と TideResolution に `fetched_at` を追加し、assembler がそれを使う形（2.5・4.1・4.3 にまたがる）。`assemble(query, dates, now, forecast, marine, tide, settings)` と `SourceLoad[T]` が service から渡す形
