@@ -99,7 +99,7 @@
   - _Depends: 1.1_
   - _Requirements: 7.1, 7.3, 7.4, 7.5, 7.6, 7.7_
 
-- [ ] 4. 組み立てと公開サービス
+- [x] 4. 組み立てと公開サービス
 - [x] 4.1 結果の組み立てを実装する
   - 期間の各日 0〜23 時の行を作り、気象・波・潮位の系列を時刻で突き合わせ、系列にない時刻は「値なし」にする
   - 日別に日の出入り・月齢・潮回り・満干を詰める。算出値は外部ソースの成否に関係なく必ず入れる
@@ -114,7 +114,7 @@
   - 完了状態: テストで、入力エラーの各ケースで外部呼び出しが 0 回になり、新鮮な保存がある 2 回目の要求で外部呼び出しが 0 回、取得失敗時に古い保存が古いデータ扱いで使われる
   - _Requirements: 1.3, 1.4, 1.5, 1.6, 1.7, 2.2, 7.1, 7.3, 7.6, 8.2, 8.3_
 
-- [ ] 4.3 公開サービスの潮位表ロードと全体の取得処理を完成させる
+- [x] 4.3 公開サービスの潮位表ロードと全体の取得処理を完成させる
   - 地点を解決し、要求期間に含まれる年（1〜2 年）ごとに、保存済みの潮位表を使うか、404 記録が有効なら未掲載とし、なければ取得して成功・404 を保存する
   - 気象予報・海洋予報・潮位表の 3 ロードを並行実行し、潮位ソースを決定して結果を組み立てて返す。1 ソースの失敗が他に波及しないようにする
   - 外部呼び出しごとにソース・丸め座標・所要時間・結果種別を記録し、失敗は警告として記録する
@@ -160,3 +160,4 @@
 - 4.1: 【設計の不足・未解決】要件 8.1 は潮汐ソースの取得時刻も求めているが、design の `JmaTideLoad` / `TideResolution` / `assemble` には気象庁潮位表の取得時刻を運ぶ経路がない。そのため、気象庁の潮位を使うときの TIDE の SourceStatus は `fetched_at=None`, `is_stale=False` になる。フォールバック潮位の場合は、海洋予報の fetched_at / is_stale を引き継ぐ。修正案は、JmaTideLoad と TideResolution に `fetched_at` を追加し、assembler がそれを使う形（2.5・4.1・4.3 にまたがる）。`assemble(query, dates, now, forecast, marine, tide, settings)` と `SourceLoad[T]` が service から渡す形
 - 4.1 の設計の不足への対応（2026-12-11 にユーザーが決定）: 修正せず「既知の不足」として残す。気象庁の潮位を使うとき、TIDE の SourceStatus.fetched_at は None のままでよい。spot-comparison は TIDE の fetched_at が None の場合を想定して表示する
 - 4.2: service には `validate_query(...)`（I/O なし）と `async load_forecasts(query, now)` があり、`get_conditions` は 4.3 で作る。4.3 では時計を1回だけ読み、validate_query を stations.resolve やキャッシュ I/O より前に呼ぶ。潮位表のロードは load_forecasts と同じタスクグループで並行実行する。補助メソッドの `_` 化は任意
+- 4.3: `get_conditions(*, lat, lon, start_date, end_date, tide_station_code=None) -> MarineConditions` が完成した。ログは `app.conditions` ロガーに、外部呼び出し1回ごとに出す（成功は INFO、失敗は WARNING）。キャッシュ（DB）の例外は捕捉せず上に伝える（design の範囲内）
