@@ -107,7 +107,7 @@
   - 完了状態: 単体テストで、2 日間の要求に対し 48 行・2 日分が返り、格子点 6 km で遠方フラグが立ち、全ソース欠損でも日の出入りと潮回りが入り、出典が使ったソースだけになる
   - _Requirements: 1.1, 1.2, 2.1, 3.1, 3.2, 3.3, 6.5, 8.1, 8.4, 9.1, 10.3_
 
-- [ ] 4.2 公開サービスの入力検証と予報ロードを実装する
+- [x] 4.2 公開サービスの入力検証と予報ロードを実装する
   - 外部呼び出しの前に、期間順序・期間範囲（今日〜3 日後、Asia/Tokyo。既定の時計は `app.core.time.now_jst`）・日本周辺範囲・地点コード形式（`app.core.geo.TIDE_STATION_CODE_PATTERN`）を検証し、該当する入力エラーを送出する
   - 気象予報・海洋予報を丸め座標と「今日〜3 日後」の取得窓で扱い、新鮮な保存があれば外部を呼ばず、なければ取得してパース成功時だけ保存し、失敗時は許容期間内の保存を古いデータとして使い、それもなければ欠損にする
   - キャッシュの読み書きはスレッドに逃がし、ソースの失敗を例外にせずロード結果に変換する
@@ -158,3 +158,5 @@
 - 3.1: クライアントの変数一覧（`FORECAST_HOURLY_VARIABLES` / `MARINE_HOURLY_VARIABLES`）とパーサーの一覧（`FORECAST_VARIABLES` / `MARINE_VARIABLES`）は別々に定義している。片方を変えたらもう片方も合わせる。タイムアウトと User-Agent はリクエストごとに付ける
 - 3.3: キャッシュのキーは `app.conditions.cache.coord_key(value, decimals)` で作る（round_coord を使う。service 4.2 はこれを使うこと）。`ConditionsCache` は同期 Session（session_scope）で動くので、async の service から呼ぶときは design に従ってスレッドに逃がす。404 の記録は TTL ちょうどで無効
 - 4.1: 【設計の不足・未解決】要件 8.1 は潮汐ソースの取得時刻も求めているが、design の `JmaTideLoad` / `TideResolution` / `assemble` には気象庁潮位表の取得時刻を運ぶ経路がない。そのため、気象庁の潮位を使うときの TIDE の SourceStatus は `fetched_at=None`, `is_stale=False` になる。フォールバック潮位の場合は、海洋予報の fetched_at / is_stale を引き継ぐ。修正案は、JmaTideLoad と TideResolution に `fetched_at` を追加し、assembler がそれを使う形（2.5・4.1・4.3 にまたがる）。`assemble(query, dates, now, forecast, marine, tide, settings)` と `SourceLoad[T]` が service から渡す形
+- 4.1 の設計の不足への対応（2026-12-11 にユーザーが決定）: 修正せず「既知の不足」として残す。気象庁の潮位を使うとき、TIDE の SourceStatus.fetched_at は None のままでよい。spot-comparison は TIDE の fetched_at が None の場合を想定して表示する
+- 4.2: service には `validate_query(...)`（I/O なし）と `async load_forecasts(query, now)` があり、`get_conditions` は 4.3 で作る。4.3 では時計を1回だけ読み、validate_query を stations.resolve やキャッシュ I/O より前に呼ぶ。潮位表のロードは load_forecasts と同じタスクグループで並行実行する。補助メソッドの `_` 化は任意
