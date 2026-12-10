@@ -122,7 +122,7 @@
   - _Requirements: 1.1, 4.1, 4.2, 5.1, 7.4, 7.5, 8.2, 8.4_
 
 - [ ] 5. 統合と検証
-- [ ] 5.1 機能モジュールとしての結線と依存提供を実装する
+- [x] 5.1 機能モジュールとしての結線と依存提供を実装する
   - `app/conditions/feature.py` に、`app.conditions.orm` をインポートしてキャッシュテーブルを登録し、`CONDITIONS_FEATURE = FeatureModule(name="conditions", startup_hooks=(init_conditions_service,), shutdown_hooks=(close_conditions_service,))` を定義する
   - 起動フックは設定・地点マスタ・アプリ単位の httpx 非同期クライアント・`ConditionsCache(app.state.session_factory)` を組み立て、サービスを `app.state.conditions_service` に置く。終了フックは httpx クライアントを閉じる。モジュール大域のシングルトンは持たない
   - FastAPI 依存 `get_conditions_service(request)` は `request.app.state.conditions_service` を返す
@@ -161,3 +161,4 @@
 - 4.1 の設計の不足への対応（2026-12-11 にユーザーが決定）: 修正せず「既知の不足」として残す。気象庁の潮位を使うとき、TIDE の SourceStatus.fetched_at は None のままでよい。spot-comparison は TIDE の fetched_at が None の場合を想定して表示する
 - 4.2: service には `validate_query(...)`（I/O なし）と `async load_forecasts(query, now)` があり、`get_conditions` は 4.3 で作る。4.3 では時計を1回だけ読み、validate_query を stations.resolve やキャッシュ I/O より前に呼ぶ。潮位表のロードは load_forecasts と同じタスクグループで並行実行する。補助メソッドの `_` 化は任意
 - 4.3: `get_conditions(*, lat, lon, start_date, end_date, tide_station_code=None) -> MarineConditions` が完成した。ログは `app.conditions` ロガーに、外部呼び出し1回ごとに出す（成功は INFO、失敗は WARNING）。キャッシュ（DB）の例外は捕捉せず上に伝える（design の範囲内）
+- 5.1: `DEFAULT_FEATURES = [SPOTS_FEATURE, CONDITIONS_FEATURE]`。起動フックは `app.state.conditions_service` と `app.state.conditions_http_client` を作る（ネットワークには出ない）。下流は `app.conditions.dependencies.get_conditions_service` を Depends で使い、テストでは dependency_overrides で差し替える
