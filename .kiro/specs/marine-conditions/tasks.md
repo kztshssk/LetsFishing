@@ -132,7 +132,7 @@
   - _Depends: 4.3（および spot-registry の共通基盤タスク 1.x）_
   - _Requirements: 7.7, 9.4, 10.4_
 
-- [ ] 5.2 HTTP モックと一時ファイル SQLite による結合テストを実装する
+- [x] 5.2 HTTP モックと一時ファイル SQLite による結合テストを実装する
   - 正常系: 3 ソース成功で行数・日数・全ソース正常・両出典・形式の版を確認する
   - キャッシュ: 再要求で外部呼び出しなし、TTL 経過後の再取得、潮位表の地点・年あたり 1 回取得、404 記録期間中の再要求なしを確認する
   - 劣化: 気象予報のタイムアウトで他ソースは返り気象予報だけ欠損、許容期間内の保存値で古いデータ表示、全ソース失敗でも日の出入り・潮回りありを確認する
@@ -162,3 +162,4 @@
 - 4.2: service には `validate_query(...)`（I/O なし）と `async load_forecasts(query, now)` があり、`get_conditions` は 4.3 で作る。4.3 では時計を1回だけ読み、validate_query を stations.resolve やキャッシュ I/O より前に呼ぶ。潮位表のロードは load_forecasts と同じタスクグループで並行実行する。補助メソッドの `_` 化は任意
 - 4.3: `get_conditions(*, lat, lon, start_date, end_date, tide_station_code=None) -> MarineConditions` が完成した。ログは `app.conditions` ロガーに、外部呼び出し1回ごとに出す（成功は INFO、失敗は WARNING）。キャッシュ（DB）の例外は捕捉せず上に伝える（design の範囲内）
 - 5.1: `DEFAULT_FEATURES = [SPOTS_FEATURE, CONDITIONS_FEATURE]`。起動フックは `app.state.conditions_service` と `app.state.conditions_http_client` を作る（ネットワークには出ない）。下流は `app.conditions.dependencies.get_conditions_service` を Depends で使い、テストでは dependency_overrides で差し替える
+- 5.2: 全体を通す結合テストは `tests/conditions/test_integration.py`。時計は `app.conditions.feature.ConditionsService` を monkeypatch して partial(clock=...) で差し込む（feature に時計を渡す口はない）。予報・海洋の fixture は、テスト内で 2025-12-30 の取得期間に時刻をずらして使う
