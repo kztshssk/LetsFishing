@@ -1,8 +1,11 @@
-"""GridBuilder（釣り場の行の表示データの組み立て）の単体テスト。
+"""GridBuilder（釣り場の行・一覧の表示データの組み立て）の単体テスト。
 
 3.2: セル（列の時刻ごとの条件値・16 方位・風向関係・天気・潮の動き・スコアとスコア帯）、
 日別要約（日の出・日の入り・潮回り）、潮位要約（ソース・基準面・代替理由・観測地点・
 選択日の満干と推定印）を組み立てる（1.2, 3.1, 3.5, 3.7, 4.1, 4.2, 4.3, 4.6, 6.5）。
+
+3.3: 行の警告（遠方格子点・欠損ソース・古いデータ・代替潮位）、行内の最高スコアの強調、
+取得失敗の行、出典の集約、一覧全体（1.1, 6.6, 7.4, 8.1, 8.3, 8.4, 10.1）。
 """
 
 from collections.abc import Callable
@@ -18,12 +21,26 @@ from app.comparison.config import (
     DisplayConfig,
     load_comparison_config,
 )
-from app.comparison.grid_builder import build_spot_row, score_band
-from app.comparison.query import ComparisonQuery, column_hours
+from app.comparison.fetcher import FETCH_FAILED_MESSAGE, SpotFetchResult
+from app.comparison.grid_builder import (
+    build_failed_row,
+    build_grid,
+    build_spot_row,
+    merge_attributions,
+    score_band,
+)
+from app.comparison.query import (
+    ComparisonQuery,
+    ParsedQuery,
+    column_hours,
+    date_options,
+    to_query_string,
+)
 from app.comparison.view_models import (
     NO_DATA_LABEL,
     CellView,
     ExtremeView,
+    QualityNotice,
     SpotRowView,
 )
 from app.conditions.models import MarineConditions, SourceKind, TideFallbackReason
@@ -258,10 +275,11 @@ def test_cell_scores_and_bands_from_display_thresholds(
     assert (good.score, good.band, good.has_missing) == (86, "good", False)
     assert good.top_plus_label == "まずめ +10"
     assert good.top_minus_label is None
-    assert good.is_best is False  # 最高スコアの強調は 3.3 で付ける
+    assert good.is_best is True  # 行内の最高スコア（86）
 
     fair = _cell(row, 4).badge
     assert (fair.score, fair.band) == (68, "fair")
+    assert fair.is_best is False
 
     poor = _cell(row, 10).badge
     assert (poor.score, poor.band) == (23, "poor")
@@ -477,10 +495,10 @@ def test_tide_extreme_cm_is_rounded_half_up(
     assert [e.tide_cm for e in row.tide.highs] == [181, 174]
 
 
-def test_row_notices_are_left_for_later_assembly(
+def test_row_without_quality_issues_has_no_notices(
     make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
 ) -> None:
-    # 行の警告（遠方格子点・欠損ソース・古いデータ・代替潮位）は 3.3 で付ける
+    # 気象庁潮位（TIDE の fetched_at は None）・近い格子点・全ソース正常・古いデータなし
     row = _row(make_spot(), make_conditions(), _query(selected), cfg)
     assert row.notices == ()
 
@@ -494,3 +512,322 @@ def test_build_spot_row_is_deterministic(
     first: Any = _row(spot, conditions, query, cfg)
     second: Any = _row(spot, conditions, query, cfg)
     assert first == second
+
+
+# --- 行の警告（3.3） -----------------------------------------------------------------
+
+
+def _kinds(row: SpotRowView) -> list[str]:
+    return [n.kind for n in row.notices]
+
+
+def test_far_grid_notice_shows_distance(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    row = _row(make_spot(), make_conditions(far_grid_km=8.26), _query(selected), cfg)
+    assert row.notices == (
+        QualityNotice(
+            kind="far_grid",
+            message="波の値は約 8.3 km 沖合の予報地点のもの（沖合の状況）",
+        ),
+    )
+
+
+def test_near_grid_has_no_far_grid_notice(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    row = _row(make_spot(), make_conditions(far_grid_km=4.9), _query(selected), cfg)
+    assert "far_grid" not in _kinds(row)
+
+
+def test_missing_source_notice_lists_missing_kinds(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    marine = _row(make_spot(), make_conditions(missing=[SourceKind.MARINE]), _query(selected), cfg)
+    assert marine.notices == (
+        QualityNotice(kind="missing_source", message="取得できなかったデータ: 波"),
+    )
+
+    several = _row(
+        make_spot(),
+        make_conditions(missing=[SourceKind.TIDE, SourceKind.FORECAST]),
+        _query(selected),
+        cfg,
+    )
+    assert several.notices == (
+        QualityNotice(
+            kind="missing_source",
+            message="取得できなかったデータ: 気象（風・降水・天気）、潮汐",
+        ),
+    )
+
+
+def test_stale_notice_shows_fetched_at_per_source(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    # 古いデータの取得時刻は固定時計（12/9 09:00）の 7 時間前 = 12/9 02:00
+    one = _row(make_spot(), make_conditions(stale=[SourceKind.FORECAST]), _query(selected), cfg)
+    assert one.notices == (
+        QualityNotice(kind="stale", message="古いデータを表示中（気象: 12/9 02:00 取得）"),
+    )
+
+    both = _row(
+        make_spot(),
+        make_conditions(stale=[SourceKind.MARINE, SourceKind.FORECAST]),
+        _query(selected),
+        cfg,
+    )
+    assert both.notices == (
+        QualityNotice(
+            kind="stale",
+            message="古いデータを表示中（気象: 12/9 02:00 取得、波: 12/9 02:00 取得）",
+        ),
+    )
+
+
+def test_stale_notice_for_fallback_tide(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    row = _row(
+        make_spot(),
+        make_conditions(tide="fallback", stale=[SourceKind.TIDE]),
+        _query(selected),
+        cfg,
+    )
+    assert row.notices[0] == QualityNotice(
+        kind="stale", message="古いデータを表示中（潮汐: 12/9 02:00 取得）"
+    )
+
+
+def test_stale_notice_tolerates_unknown_fetched_at(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    # 上流の既知の不足: 気象庁潮位の TIDE の fetched_at は None。古い扱いでも落ちない
+    conditions = make_conditions()
+    sources = list(conditions.sources)
+    sources[2] = sources[2].model_copy(update={"is_stale": True})
+    patched = conditions.model_copy(update={"sources": sources})
+    assert patched.sources[2].fetched_at is None
+
+    row = _row(make_spot(), patched, _query(selected), cfg)
+    assert row.notices == (
+        QualityNotice(kind="stale", message="古いデータを表示中（潮汐: 取得時刻不明）"),
+    )
+
+
+def test_tide_fallback_notice_with_datum_and_reason(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    row = _row(make_spot(), make_conditions(tide="fallback"), _query(selected), cfg)
+    assert row.notices == (
+        QualityNotice(
+            kind="tide_fallback",
+            message="潮位は代替値（平均海面基準）: 近くに潮位表の観測地点がありません",
+        ),
+    )
+
+    other = _row(
+        make_spot(),
+        make_conditions(tide="fallback", fallback_reason=TideFallbackReason.FETCH_FAILED),
+        _query(selected),
+        cfg,
+    )
+    assert other.notices[0].message == "潮位は代替値（平均海面基準）: 潮位表を取得できませんでした"
+
+
+def test_notices_follow_defined_order(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    conditions = make_conditions(
+        tide="fallback",
+        far_grid_km=9.0,
+        missing=[SourceKind.FORECAST],
+        stale=[SourceKind.MARINE],
+    )
+    row = _row(make_spot(), conditions, _query(selected), cfg)
+    assert _kinds(row) == ["far_grid", "missing_source", "stale", "tide_fallback"]
+
+
+# --- 最高スコアの強調（3.3） ---------------------------------------------------------
+
+
+def _best_hours(row: SpotRowView) -> list[int]:
+    return [c.hour for c in row.cells if c.badge.is_best]
+
+
+def test_only_highest_score_cell_is_best(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    # 既定値では 7 時（朝まずめ・満潮前後）が 86 で最高
+    row = _row(make_spot(sea_bearing_deg=180), make_conditions(), _query(selected), cfg)
+    scores = [c.badge.score for c in row.cells if c.badge.score is not None]
+    assert max(scores) == _cell(row, 7).badge.score
+    assert _best_hours(row) == [7]
+
+
+def test_tied_best_score_highlights_earliest_time(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    # 潮汐なし・日の出入りなし・潮回りなし → 全時刻で同じスコア
+    conditions = make_conditions(
+        tide="none",
+        daily_overrides={selected: {"sunrise": None, "sunset": None, "tide_phase": None}},
+    )
+    row = _row(make_spot(), conditions, _query(selected), cfg)
+    assert len({c.badge.score for c in row.cells}) == 1
+    assert _best_hours(row) == [4]
+
+    # 列の並びが時刻順でなくても、同点は早い時刻を強調する
+    shuffled = _row(make_spot(), conditions, _query(selected), cfg, columns=(19, 10, 7))
+    assert _best_hours(shuffled) == [7]
+
+
+def test_best_ignores_unscorable_cells(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    blank = {
+        "wind_speed_ms": None,
+        "wind_direction_deg": None,
+        "precipitation_mm": None,
+        "wave_height_m": None,
+    }
+    conditions = make_conditions(hourly_overrides={_at(selected, 7): blank})
+    row = _row(make_spot(), conditions, _query(selected), cfg)
+    assert _cell(row, 7).badge.score is None
+    assert _cell(row, 7).badge.is_best is False
+    assert len(_best_hours(row)) == 1
+
+
+def test_no_best_when_all_cells_unscorable(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    conditions = make_conditions(missing=[SourceKind.FORECAST, SourceKind.MARINE])
+    row = _row(make_spot(), conditions, _query(selected), cfg)
+    assert all(c.badge.score is None for c in row.cells)
+    assert _best_hours(row) == []
+
+
+# --- 失敗行（3.3） -------------------------------------------------------------------
+
+
+def test_failed_row_shows_only_message(make_spot: MakeSpot) -> None:
+    spot = make_spot(name="失敗する釣り場", spot_type=SpotType.SURF)
+    row = build_failed_row(spot, FETCH_FAILED_MESSAGE)
+    assert row == SpotRowView(
+        spot_id=spot.id,
+        name="失敗する釣り場",
+        type_label="サーフ",
+        failed=True,
+        failure_message=FETCH_FAILED_MESSAGE,
+        day=None,
+        tide=None,
+        notices=(),
+        cells=(),
+    )
+
+
+# --- 出典の集約（3.3） ---------------------------------------------------------------
+
+
+def test_merge_attributions_dedupes_and_orders(make_conditions: MakeConditions) -> None:
+    # 片方は代替潮位（Open-Meteo のみ）、片方は気象庁潮位（Open-Meteo + 気象庁）
+    fallback = make_conditions(tide="fallback")
+    jma = make_conditions(tide="jma")
+    merged = merge_attributions([fallback, jma])
+    assert [a.provider for a in merged] == ["open_meteo", "jma"]
+    assert merged == (fallback.attributions[0], jma.attributions[1])
+
+    # 入力順が逆でも Open-Meteo → 気象庁の順
+    assert merge_attributions([jma, fallback]) == merged
+
+    # 気象庁を使う釣り場がなければ Open-Meteo だけ
+    only_om = merge_attributions([fallback, make_conditions(tide="none")])
+    assert [a.provider for a in only_om] == ["open_meteo"]
+
+
+def test_merge_attributions_empty() -> None:
+    assert merge_attributions([]) == ()
+
+
+# --- 一覧全体（3.3） -----------------------------------------------------------------
+
+
+def _parsed(query: ComparisonQuery, invalid: tuple[str, ...] = ()) -> ParsedQuery:
+    return ParsedQuery(query=query, invalid_fields=invalid)  # type: ignore[arg-type]
+
+
+def test_build_grid_assembles_rows_in_result_order(
+    make_spot: MakeSpot,
+    make_conditions: MakeConditions,
+    selected: date,
+    today: date,
+    cfg: ComparisonConfig,
+    fixed_now: datetime,
+) -> None:
+    a = make_spot(name="B 堤防")
+    b = make_spot(name="A 磯", spot_type=SpotType.ROCKY)
+    c = make_spot(name="C サーフ")
+    results = [
+        SpotFetchResult(spot=a, conditions=make_conditions(tide="fallback"), error_message=None),
+        SpotFetchResult(spot=b, conditions=None, error_message=FETCH_FAILED_MESSAGE),
+        SpotFetchResult(spot=c, conditions=make_conditions(tide="jma"), error_message=None),
+    ]
+    parsed = _parsed(_query(selected), ("step",))
+    grid = build_grid(parsed, today, results, 2, cfg, fixed_now)
+
+    assert grid.query == parsed.query
+    assert grid.query_string == to_query_string(parsed.query)
+    assert grid.date_options == date_options(today)
+    assert grid.columns == (4, 7, 10, 13, 16, 19)
+    assert grid.hidden_spot_count == 2
+    assert grid.invalid_fields == ("step",)
+    assert grid.generated_at == fixed_now
+
+    assert [r.spot_id for r in grid.rows] == [a.id, b.id, c.id]
+    assert [r.failed for r in grid.rows] == [False, True, False]
+    assert grid.rows[1].failure_message == FETCH_FAILED_MESSAGE
+    assert grid.rows[1].cells == ()
+    assert [len(r.cells) for r in (grid.rows[0], grid.rows[2])] == [6, 6]
+    assert _kinds(grid.rows[0]) == ["tide_fallback"]
+    assert _best_hours(grid.rows[2]) == [7]
+
+    # 出典は成功した釣り場だけから、Open-Meteo → 気象庁の 2 件
+    assert [x.provider for x in grid.attributions] == ["open_meteo", "jma"]
+
+
+def test_build_grid_all_failed_has_no_attributions(
+    make_spot: MakeSpot, selected: date, today: date, cfg: ComparisonConfig, fixed_now: datetime
+) -> None:
+    results = [
+        SpotFetchResult(spot=make_spot(), conditions=None, error_message=FETCH_FAILED_MESSAGE),
+        SpotFetchResult(spot=make_spot(), conditions=None, error_message="別のメッセージ"),
+    ]
+    grid = build_grid(_parsed(_query(selected)), today, results, 0, cfg, fixed_now)
+    assert all(r.failed for r in grid.rows)
+    assert [r.failure_message for r in grid.rows] == [FETCH_FAILED_MESSAGE, "別のメッセージ"]
+    assert grid.attributions == ()
+
+
+def test_build_grid_without_spots(
+    selected: date, today: date, cfg: ComparisonConfig, fixed_now: datetime
+) -> None:
+    grid = build_grid(_parsed(_query(selected)), today, [], 0, cfg, fixed_now)
+    assert grid.rows == ()
+    assert grid.attributions == ()
+    assert grid.hidden_spot_count == 0
+    assert len(grid.date_options) == 4
+
+
+def test_build_grid_uses_query_columns(
+    make_spot: MakeSpot,
+    make_conditions: MakeConditions,
+    selected: date,
+    today: date,
+    cfg: ComparisonConfig,
+    fixed_now: datetime,
+) -> None:
+    parsed = _parsed(_query(selected, step=1, range_key="all"))
+    results = [SpotFetchResult(spot=make_spot(), conditions=make_conditions(), error_message=None)]
+    grid = build_grid(parsed, today, results, 0, cfg, fixed_now)
+    assert grid.columns == tuple(range(24))
+    assert [c.hour for c in grid.rows[0].cells] == list(range(24))

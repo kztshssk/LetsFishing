@@ -77,7 +77,7 @@
   - _Depends: 2.2, 2.4, 2.5_
   - _Requirements: 1.2, 3.1, 3.5, 3.7, 4.1, 4.2, 4.3, 4.6, 6.5_
 
-- [ ] 3.3 行の警告・最高スコアの強調・失敗行・出典を含む一覧全体を組み立てる
+- [x] 3.3 行の警告・最高スコアの強調・失敗行・出典を含む一覧全体を組み立てる
   - 遠方格子点（距離付き）、欠けたソースの種類、古いデータ（取得時刻付き）、潮位の代替値の警告を定められた順で行に付ける
   - 行内でスコアが最も高いセル（同点は早い時刻）だけを強調し、全セルが算出不可なら強調しない
   - 取得に失敗した釣り場は失敗メッセージだけの行にし、成功した釣り場の出典をソースごとに重複なく Open-Meteo、気象庁の順でまとめる
@@ -174,3 +174,4 @@
 - 2.5: labels の `WIND_RELATION_LABELS_JA` は、scoring の非公開名 `_WIND_RELATION_NAMES_JA` を読み取り専用にして公開したもの（定義は scoring にある）。SourceState の表示名の表は設計になく、stale / tide_fallback の通知文は grid_builder（3.2/3.3）が組み立てる。stale の通知例は「気象: 12/8 …」の短い表記で、SOURCE_KIND_LABELS_JA（「気象（風・降水・天気）」）とは違う
 - 3.1: `fetch_conditions_for_spots(provider, spots, today, max_concurrent)` は asyncio を使う。router（4.2）からは `today_in_jst(clock())` と `config.fetch.max_concurrent_spots` を渡す。生成ごとの INFO 集計ログ（釣り場数・失敗数・所要時間）は router 4.2 で出す。fetcher が WARNING を出すのは想定外の例外だけ
 - 3.2: view_models の型とフィールド名は design の ViewModels 節と一致している。`build_spot_row(spot, conditions, query, columns, cfg)` は、`is_best=False` と `notices=()` を仮の値として返す。3.3 で警告と最高スコアの強調を反映し、その結果が build_spot_row または build_grid の出力に出ることをテストする。`TideSummaryView.status_label` は available=False のとき「データなし」を返す（テンプレート 4.3 で使う）
+- 3.3: `row_notices(conditions)` は公開関数で、3.4 の詳細表示でも使える。`build_grid(parsed, today, results, hidden_spot_count, cfg, now)` と `build_failed_row(spot, message)` と `merge_attributions` を追加した。気象庁潮位の fetched_at が None のときは、stale の通知に「取得時刻不明」と出す

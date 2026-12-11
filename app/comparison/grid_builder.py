@@ -9,16 +9,25 @@
 - 潮の動きの表示は ``classify_tide_movement`` に ``display.near_extreme_minutes`` を渡して判定する
 - 潮位要約は 1 釣り場の単一ソース・単一基準面に従う。潮位のグラフや釣り場間の比較用の値は
   作らない（4.4, 4.5）
+- 行の警告（``row_notices``）は far_grid → missing_source → stale → tide_fallback の順
+  （8.1, 8.3, 8.4, 4.3）。行内の最高スコアのセル 1 つだけを強調する（同点は早い時刻、
+  全セル算出不可なら強調なし）（6.6）
+- 取得失敗の釣り場は失敗メッセージだけの行（``build_failed_row``）（7.4）
+- 一覧（``build_grid``）の行は取得結果と同じ順序（1.1）。出典は成功した釣り場から
+  ``provider`` で重複排除し Open-Meteo → 気象庁の順（``merge_attributions``）（10.1）
 
 I/O・時計を持たない純粋モジュール。
 """
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date, datetime, time
 from typing import Final
 
 from app.comparison.config import ComparisonConfig, DisplayConfig
+from app.comparison.fetcher import FETCH_FAILED_MESSAGE, SpotFetchResult
 from app.comparison.labels import (
+    SOURCE_KIND_LABELS_JA,
     TIDE_FALLBACK_REASON_LABELS_JA,
     TIDE_MOVEMENT_LABELS_JA,
     TIDE_PHASE_LABELS_JA,
@@ -27,7 +36,13 @@ from app.comparison.labels import (
     compass16_ja,
     weather_label,
 )
-from app.comparison.query import ComparisonQuery
+from app.comparison.query import (
+    ComparisonQuery,
+    ParsedQuery,
+    column_hours,
+    date_options,
+    to_query_string,
+)
 from app.comparison.scoring import (
     HourInputs,
     HourScore,
@@ -46,15 +61,20 @@ from app.comparison.view_models import (
     CellView,
     DaySummaryView,
     ExtremeView,
+    GridView,
+    QualityNotice,
     ScoreBadgeView,
     ScoreBand,
     SpotRowView,
     TideSummaryView,
 )
 from app.conditions.models import (
+    Attribution,
     DailyConditions,
     HourlyConditions,
     MarineConditions,
+    SourceKind,
+    SourceState,
     StationSelection,
     TideExtreme,
     TideInfo,
@@ -68,6 +88,16 @@ _STATION_SELECTION_LABELS_JA: Final[Mapping[StationSelection, str]] = {
     StationSelection.NEAREST: "自動選択",
     StationSelection.OVERRIDE: "指定",
 }
+
+# 古いデータの警告で使うソースの短い表示（例: "気象: 12/8 09:10 取得"）
+_STALE_SOURCE_LABELS_JA: Final[Mapping[SourceKind, str]] = {
+    SourceKind.FORECAST: "気象",
+    SourceKind.MARINE: "波",
+    SourceKind.TIDE: "潮汐",
+}
+
+# 出典の表示順
+_ATTRIBUTION_ORDER: Final[tuple[str, ...]] = ("open_meteo", "jma")
 
 # 減点の表示に使う記号（U+2212 MINUS SIGN）
 _MINUS_SIGN: Final[str] = "−"
@@ -282,6 +312,78 @@ def _tide_summary(conditions: MarineConditions, day: DailyConditions | None) -> 
     )
 
 
+# --- 行の警告 ----------------------------------------------------------------------
+
+
+def _fetched_at_label(at: datetime | None) -> str:
+    """取得時刻の表示（例: "12/8 09:10"）。上流が時刻を持たなければ「取得時刻不明」。"""
+    if at is None:
+        return "取得時刻不明"
+    local = at.astimezone(JST)
+    return f"{local.month}/{local.day} {local:%H:%M} 取得"
+
+
+def row_notices(conditions: MarineConditions) -> tuple[QualityNotice, ...]:
+    """行のデータ品質の警告。順序は far_grid → missing_source → stale → tide_fallback。
+
+    - far_grid: 波の予報地点が遠方警告の対象（距離 km 付き）（8.1）
+    - missing_source: 取得状態が欠損のソースの種類（8.3）
+    - stale: 保存期限切れの値を使ったソースと取得時刻（8.4）。上流が取得時刻を持たない
+      （気象庁潮位の ``fetched_at`` は None）場合は「取得時刻不明」とする
+    - tide_fallback: 潮位が代替値であることと基準面・代替理由（4.3）
+    """
+    notices: list[QualityNotice] = []
+
+    grid = conditions.marine_grid
+    if grid is not None and grid.is_far:
+        notices.append(
+            QualityNotice(
+                kind="far_grid",
+                message=f"波の値は約 {grid.distance_km:.1f} km 沖合の予報地点のもの（沖合の状況）",
+            )
+        )
+
+    missing = [s.source for s in conditions.sources if s.state is SourceState.MISSING]
+    if missing:
+        names = "、".join(SOURCE_KIND_LABELS_JA[kind] for kind in missing)
+        notices.append(
+            QualityNotice(kind="missing_source", message=f"取得できなかったデータ: {names}")
+        )
+
+    stale = [s for s in conditions.sources if s.is_stale and s.state is not SourceState.MISSING]
+    if stale:
+        parts = "、".join(
+            f"{_STALE_SOURCE_LABELS_JA[s.source]}: {_fetched_at_label(s.fetched_at)}" for s in stale
+        )
+        notices.append(QualityNotice(kind="stale", message=f"古いデータを表示中（{parts}）"))
+
+    tide = conditions.tide
+    if tide.source is TideSource.OPEN_METEO:
+        message = f"潮位は代替値（{tide.datum_label_ja}基準）"
+        if tide.fallback_reason is not None:
+            message += f": {TIDE_FALLBACK_REASON_LABELS_JA[tide.fallback_reason]}"
+        notices.append(QualityNotice(kind="tide_fallback", message=message))
+
+    return tuple(notices)
+
+
+# --- 最高スコアの強調 --------------------------------------------------------------
+
+
+def _mark_best(cells: tuple[CellView, ...]) -> tuple[CellView, ...]:
+    """行内でスコアが最も高いセル 1 つだけ ``is_best=True`` にする（6.6）。
+
+    同点は早い時刻を選ぶ。全セルが算出不可なら強調しない。
+    """
+    scored = [c for c in cells if c.badge.score is not None]
+    if not scored:
+        return cells
+    best = min(scored, key=lambda c: (-(c.badge.score or 0), c.hour))
+    return tuple(
+        replace(c, badge=replace(c.badge, is_best=True)) if c is best else c for c in cells
+    )
+
+
 # --- 行 ----------------------------------------------------------------------------
 
 
@@ -302,6 +404,71 @@ def build_spot_row(
         failure_message=None,
         day=_day_summary(day),
         tide=_tide_summary(conditions, day),
+        notices=row_notices(conditions),
+        cells=_mark_best(_build_cells(spot, conditions, query.date, columns, cfg)),
+    )
+
+
+def build_failed_row(spot: SpotDTO, message: str) -> SpotRowView:
+    """取得に失敗した釣り場の行。失敗メッセージだけを持ち、要約・警告・セルは持たない（7.4）。"""
+    return SpotRowView(
+        spot_id=spot.id,
+        name=spot.name,
+        type_label=spot.spot_type.label_ja,
+        failed=True,
+        failure_message=message,
+        day=None,
+        tide=None,
         notices=(),
-        cells=_build_cells(spot, conditions, query.date, columns, cfg),
+        cells=(),
+    )
+
+
+# --- 出典・一覧 --------------------------------------------------------------------
+
+
+def merge_attributions(conditions_list: Sequence[MarineConditions]) -> tuple[Attribution, ...]:
+    """成功した釣り場の出典を ``provider`` で重複排除し、Open-Meteo → 気象庁の順で返す（10.1）。
+
+    同じ ``provider`` の出典は最初に現れたものを使う。条件データがなければ空。
+    """
+    by_provider: dict[str, Attribution] = {}
+    for conditions in conditions_list:
+        for attribution in conditions.attributions:
+            by_provider.setdefault(attribution.provider, attribution)
+    return tuple(by_provider[p] for p in _ATTRIBUTION_ORDER if p in by_provider)
+
+
+def build_grid(
+    parsed: ParsedQuery,
+    today: date,
+    results: Sequence[SpotFetchResult],
+    hidden_spot_count: int,
+    cfg: ComparisonConfig,
+    now: datetime,
+) -> GridView:
+    """一覧全体を組み立てる。``rows`` は ``results`` と同じ順序（1.1）。
+
+    取得に失敗した釣り場は失敗行（7.4）にし、出典は成功した釣り場だけから集める（10.1）。
+    """
+    query = parsed.query
+    columns = column_hours(query, cfg.display)
+    rows: list[SpotRowView] = []
+    succeeded: list[MarineConditions] = []
+    for result in results:
+        if result.conditions is None:
+            rows.append(build_failed_row(result.spot, result.error_message or FETCH_FAILED_MESSAGE))
+            continue
+        succeeded.append(result.conditions)
+        rows.append(build_spot_row(result.spot, result.conditions, query, columns, cfg))
+    return GridView(
+        query=query,
+        query_string=to_query_string(query),
+        date_options=date_options(today),
+        columns=columns,
+        rows=tuple(rows),
+        hidden_spot_count=hidden_spot_count,
+        invalid_fields=tuple(parsed.invalid_fields),
+        attributions=merge_attributions(succeeded),
+        generated_at=now,
     )
