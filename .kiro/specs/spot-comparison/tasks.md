@@ -34,7 +34,7 @@
   - _Depends: 1.2_
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.8, 2.9_
 
-- [ ] 2.3 風・波・降水の採点項目と、風向と海側の方位の関係の判定を実装する
+- [x] 2.3 風・波・降水の採点項目と、風向と海側の方位の関係の判定を実装する
   - 風が吹いてくる方位と海側の方位の角度差から、向かい風・追い風・横風を判定する（359° と 1° の差が 2° になること）
   - 風速・降水を帯域表で、有義波高を釣り場の種別ごとの帯域表で採点し、判定に使った値と説明文を根拠として作る
   - 風向関係は向かい風を減点、追い風を加点、横風を 0 点とし、種別の重みを掛けて四捨五入（half-up）で整数化する。風速が下限未満なら判定は示すが 0 点にする
@@ -169,3 +169,4 @@
 - 1.2: `get_comparison_config` は functools.cache でプロセス内に1回だけ読み込む（テストでは `cache_clear()` で消す）。設定モデルは strict=True（int の欄に float や文字列を書くとエラー）。起動時の検証フック `validate_config_on_startup` と、テスト用の差し替えフィクスチャは 4.1 で作る
 - 2.1: `classify_tide_movement(at, extremes, near_minutes)` の near_minutes には、GridBuilder（3.2）が `display.near_extreme_minutes` を渡す。採点（2.4）はこの関数を使わず、`extremes_from_daily` の ExtremePoint 列と `scoring.tide_movement.window_minutes` で判定する
 - 2.2: 「今日」は `app.comparison.query.today_in_jst(clock())` で求める（router 4.x ではこれを使い、同じ処理を重複させない）。`date=` のような空の値は「不正」として扱い、2.9 の通知を出す。列の時刻は、日中の開始と終了を両方含む（4〜19 時を 3 時間間隔にすると 4,7,10,13,16,19）
+- 2.3: scoring には公開の項目関数 `score_wind_speed` / `score_wind_relation` / `score_wave` / `score_precipitation`（引数 (HourInputs, SpotProfile, ScoringConfig) → ScoreItem）がある。ScoreItemKey の 7 種、HourInputs、SCORE_ITEM_LABELS_JA、round_half_up（floor(x+0.5)）は定義済みなので、2.4 は潮・まずめの項目と HourScore / score_hour を足すだけでよい。風向の value_text は度数で書く（labels を import できないため）。風向関係の名前は scoring の非公開 `_WIND_RELATION_NAMES_JA` にある（2.5 で共有を検討する）
