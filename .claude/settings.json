@@ -1,0 +1,11 @@
+{
+  "extraKnownMarketplaces": {
+    "stbdd": {
+      "source": { "source": "github", "repo": "kztshssk/stbdd" },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": {
+    "stbdd@stbdd": true
+  }
+}
