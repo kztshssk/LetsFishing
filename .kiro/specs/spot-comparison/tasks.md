@@ -69,7 +69,7 @@
   - _Depends: 1.1, 1.2_
   - _Requirements: 7.4, 11.2, 11.3_
 
-- [ ] 3.2 釣り場の行の表示データ（セル・日別要約・潮位要約）を組み立てる
+- [x] 3.2 釣り場の行の表示データ（セル・日別要約・潮位要約）を組み立てる
   - 画面用の不変の表示データ（スコア表示、セル、満干、潮位要約、日別要約、警告、行、一覧、詳細）を定義する
   - 列の時刻ごとに時間別の条件値を取り出し、16 方位・風向関係・天気・潮の動き・スコアとスコア帯を詰める。欠けた値は欠けたまま渡す
   - 日の出・日の入り・潮回り・選択日の満干（推定印付き）と、潮位のソース・基準面・代替理由・観測地点を行の要約にする。潮汐データがなければ「データなし」とする
@@ -173,3 +173,4 @@
 - 2.4: `score_hour(inputs, profile, config) -> HourScore` が完成した。算出不可（風速・波高・降水がすべて None）のときは score=None で、7 項目すべてを欠損として返す。top_plus / top_minus は点が 0 でない項目から選び、同点なら宣言順で先の項目にする
 - 2.5: labels の `WIND_RELATION_LABELS_JA` は、scoring の非公開名 `_WIND_RELATION_NAMES_JA` を読み取り専用にして公開したもの（定義は scoring にある）。SourceState の表示名の表は設計になく、stale / tide_fallback の通知文は grid_builder（3.2/3.3）が組み立てる。stale の通知例は「気象: 12/8 …」の短い表記で、SOURCE_KIND_LABELS_JA（「気象（風・降水・天気）」）とは違う
 - 3.1: `fetch_conditions_for_spots(provider, spots, today, max_concurrent)` は asyncio を使う。router（4.2）からは `today_in_jst(clock())` と `config.fetch.max_concurrent_spots` を渡す。生成ごとの INFO 集計ログ（釣り場数・失敗数・所要時間）は router 4.2 で出す。fetcher が WARNING を出すのは想定外の例外だけ
+- 3.2: view_models の型とフィールド名は design の ViewModels 節と一致している。`build_spot_row(spot, conditions, query, columns, cfg)` は、`is_best=False` と `notices=()` を仮の値として返す。3.3 で警告と最高スコアの強調を反映し、その結果が build_spot_row または build_grid の出力に出ることをテストする。`TideSummaryView.status_label` は available=False のとき「データなし」を返す（テンプレート 4.3 で使う）

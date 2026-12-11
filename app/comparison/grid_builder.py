@@ -1,0 +1,307 @@
+"""GridBuilder: 上流の DTO・設定・クエリから、画面用の表示データを組み立てる。
+
+- 釣り場の行（``build_spot_row``）: 列の時刻ごとのセル、選択日の日別要約、潮位要約（1.2, 3.1,
+  3.5, 3.7, 4.1, 4.2, 4.3, 4.6, 6.5）
+- ``MarineConditions.hourly`` を時刻で索引し、列の時刻（選択日の ``hour`` 時、Asia/Tokyo）の行を
+  取り出す。行がない・値が ``None`` はそのまま ``None``（3.7）
+- 採点の入力（``HourInputs``）の満干は取得窓全体（``extremes_from_daily``）。潮汐データが
+  なければ ``None``。遠方格子点のときだけ格子点までの距離を渡す
+- 潮の動きの表示は ``classify_tide_movement`` に ``display.near_extreme_minutes`` を渡して判定する
+- 潮位要約は 1 釣り場の単一ソース・単一基準面に従う。潮位のグラフや釣り場間の比較用の値は
+  作らない（4.4, 4.5）
+
+I/O・時計を持たない純粋モジュール。
+"""
+
+from collections.abc import Mapping, Sequence
+from datetime import date, datetime, time
+from typing import Final
+
+from app.comparison.config import ComparisonConfig, DisplayConfig
+from app.comparison.labels import (
+    TIDE_FALLBACK_REASON_LABELS_JA,
+    TIDE_MOVEMENT_LABELS_JA,
+    TIDE_PHASE_LABELS_JA,
+    TIDE_SOURCE_LABELS_JA,
+    WIND_RELATION_LABELS_JA,
+    compass16_ja,
+    weather_label,
+)
+from app.comparison.query import ComparisonQuery
+from app.comparison.scoring import (
+    HourInputs,
+    HourScore,
+    ScoreItem,
+    SpotProfile,
+    classify_wind_relation,
+    round_half_up,
+    score_hour,
+)
+from app.comparison.tide_view import (
+    ExtremePoint,
+    classify_tide_movement,
+    extremes_from_daily,
+)
+from app.comparison.view_models import (
+    CellView,
+    DaySummaryView,
+    ExtremeView,
+    ScoreBadgeView,
+    ScoreBand,
+    SpotRowView,
+    TideSummaryView,
+)
+from app.conditions.models import (
+    DailyConditions,
+    HourlyConditions,
+    MarineConditions,
+    StationSelection,
+    TideExtreme,
+    TideInfo,
+    TideSource,
+)
+from app.core.time import JST
+from app.spots.models import SpotDTO
+
+# 観測地点の選択方法の表示
+_STATION_SELECTION_LABELS_JA: Final[Mapping[StationSelection, str]] = {
+    StationSelection.NEAREST: "自動選択",
+    StationSelection.OVERRIDE: "指定",
+}
+
+# 減点の表示に使う記号（U+2212 MINUS SIGN）
+_MINUS_SIGN: Final[str] = "−"
+
+
+# --- 共通の書式 --------------------------------------------------------------------
+
+
+def _clock_label(at: datetime | None) -> str | None:
+    """Asia/Tokyo の "HH:MM"。欠損は None。"""
+    if at is None:
+        return None
+    return at.astimezone(JST).strftime("%H:%M")
+
+
+def _column_time(day: date, hour: int) -> datetime:
+    return datetime.combine(day, time(hour), tzinfo=JST)
+
+
+# --- スコア表示 --------------------------------------------------------------------
+
+
+def score_band(score: int | None, display: DisplayConfig) -> ScoreBand:
+    """スコア帯: ``good_min_score`` 以上 → good、``fair_min_score`` 以上 → fair、それ以外 poor。
+
+    算出不可（None）は none（6.5）。
+    """
+    if score is None:
+        return "none"
+    if score >= display.good_min_score:
+        return "good"
+    if score >= display.fair_min_score:
+        return "fair"
+    return "poor"
+
+
+def _points_label(item: ScoreItem | None) -> str | None:
+    """主な加点・減点項目の表示（例: "まずめ +10" / "波高 −15"）。"""
+    if item is None:
+        return None
+    if item.points < 0:
+        return f"{item.label_ja} {_MINUS_SIGN}{-item.points}"
+    return f"{item.label_ja} +{item.points}"
+
+
+def _badge(score: HourScore, display: DisplayConfig) -> ScoreBadgeView:
+    return ScoreBadgeView(
+        score=score.score,
+        band=score_band(score.score, display),
+        has_missing=score.has_missing,
+        top_plus_label=_points_label(score.top_plus),
+        top_minus_label=_points_label(score.top_minus),
+        is_best=False,  # 行内の最高スコアの強調は行の組み立て後に付ける
+    )
+
+
+# --- セル --------------------------------------------------------------------------
+
+
+def _hour_inputs(
+    at: datetime,
+    hourly: HourlyConditions | None,
+    day: DailyConditions | None,
+    conditions: MarineConditions,
+    tide_extremes: tuple[ExtremePoint, ...] | None,
+) -> HourInputs:
+    grid = conditions.marine_grid
+    return HourInputs(
+        time=at,
+        wind_speed_ms=hourly.wind_speed_ms if hourly else None,
+        wind_direction_deg=hourly.wind_direction_deg if hourly else None,
+        precipitation_mm=hourly.precipitation_mm if hourly else None,
+        wave_height_m=hourly.wave_height_m if hourly else None,
+        far_grid_distance_km=grid.distance_km if grid is not None and grid.is_far else None,
+        tide_extremes=tide_extremes,
+        tide_phase=day.tide_phase if day else None,
+        sunrise=day.sunrise if day else None,
+        sunset=day.sunset if day else None,
+    )
+
+
+def _cell(
+    hour: int,
+    at: datetime,
+    hourly: HourlyConditions | None,
+    inputs: HourInputs,
+    spot: SpotDTO,
+    cfg: ComparisonConfig,
+) -> CellView:
+    direction = inputs.wind_direction_deg
+    relation_label: str | None = None
+    if direction is not None:
+        relation = classify_wind_relation(
+            direction, spot.sea_bearing_deg, cfg.scoring.wind_relation
+        )
+        relation_label = WIND_RELATION_LABELS_JA[relation]
+
+    movement_label: str | None = None
+    if inputs.tide_extremes is not None:
+        movement = classify_tide_movement(
+            at, inputs.tide_extremes, cfg.display.near_extreme_minutes
+        )
+        movement_label = TIDE_MOVEMENT_LABELS_JA[movement] if movement is not None else None
+
+    profile = SpotProfile(spot_type=spot.spot_type, sea_bearing_deg=spot.sea_bearing_deg)
+    score = score_hour(inputs, profile, cfg.scoring)
+    return CellView(
+        hour=hour,
+        wind_speed_ms=inputs.wind_speed_ms,
+        wind_gust_ms=hourly.wind_gust_ms if hourly else None,
+        wind_direction_label=compass16_ja(direction),
+        wind_relation_label=relation_label,
+        weather_label=weather_label(hourly.weather_code if hourly else None),
+        precipitation_mm=inputs.precipitation_mm,
+        wave_height_m=inputs.wave_height_m,
+        tide_movement_label=movement_label,
+        badge=_badge(score, cfg.display),
+    )
+
+
+def _tide_extremes(conditions: MarineConditions) -> tuple[ExtremePoint, ...] | None:
+    """採点・潮の動きに使う取得窓全体の満干。潮汐データがなければ None。"""
+    if conditions.tide.source is None:
+        return None
+    return extremes_from_daily(conditions.daily)
+
+
+def _build_cells(
+    spot: SpotDTO,
+    conditions: MarineConditions,
+    selected: date,
+    columns: Sequence[int],
+    cfg: ComparisonConfig,
+) -> tuple[CellView, ...]:
+    hourly_by_time = {row.time: row for row in conditions.hourly}
+    daily_by_date = {row.date: row for row in conditions.daily}
+    extremes = _tide_extremes(conditions)
+    cells: list[CellView] = []
+    for hour in columns:
+        at = _column_time(selected, hour)
+        hourly = hourly_by_time.get(at)
+        day = daily_by_date.get(at.date())
+        inputs = _hour_inputs(at, hourly, day, conditions, extremes)
+        cells.append(_cell(hour, at, hourly, inputs, spot, cfg))
+    return tuple(cells)
+
+
+# --- 日別要約・潮位要約 ------------------------------------------------------------
+
+
+def _day_summary(day: DailyConditions | None) -> DaySummaryView:
+    if day is None:
+        return DaySummaryView(sunrise_label=None, sunset_label=None, tide_phase_label=None)
+    return DaySummaryView(
+        sunrise_label=_clock_label(day.sunrise),
+        sunset_label=_clock_label(day.sunset),
+        tide_phase_label=TIDE_PHASE_LABELS_JA[day.tide_phase] if day.tide_phase else None,
+    )
+
+
+def _station_label(tide: TideInfo) -> str | None:
+    """観測地点の表示（例: "東京（TK、自動選択 8.4 km）" / "ZZ（指定）"）。"""
+    station = tide.station
+    if station is None:
+        return None
+    detail = _STATION_SELECTION_LABELS_JA[station.selection]
+    if station.distance_km is not None:
+        detail += f" {station.distance_km:.1f} km"
+    if station.name:
+        return f"{station.name}（{station.code}、{detail}）"
+    return f"{station.code}（{detail}）"
+
+
+def _extreme_views(extremes: Sequence[TideExtreme]) -> tuple[ExtremeView, ...]:
+    ordered = sorted(extremes, key=lambda e: e.time)
+    return tuple(
+        ExtremeView(
+            time_label=e.time.astimezone(JST).strftime("%H:%M"),
+            tide_cm=round_half_up(e.tide_cm),
+            estimated=e.estimated,
+        )
+        for e in ordered
+    )
+
+
+def _tide_summary(conditions: MarineConditions, day: DailyConditions | None) -> TideSummaryView:
+    tide = conditions.tide
+    if tide.source is None:
+        return TideSummaryView(
+            available=False,
+            source_label=None,
+            datum_label=None,
+            is_fallback=False,
+            fallback_reason_label=None,
+            station_label=None,
+            highs=(),
+            lows=(),
+        )
+    is_fallback = tide.source is TideSource.OPEN_METEO
+    reason = tide.fallback_reason
+    return TideSummaryView(
+        available=True,
+        source_label=TIDE_SOURCE_LABELS_JA[tide.source],
+        datum_label=tide.datum_label_ja,
+        is_fallback=is_fallback,
+        fallback_reason_label=(
+            TIDE_FALLBACK_REASON_LABELS_JA[reason] if is_fallback and reason is not None else None
+        ),
+        station_label=_station_label(tide),
+        highs=_extreme_views(day.high_tides) if day else (),
+        lows=_extreme_views(day.low_tides) if day else (),
+    )
+
+
+# --- 行 ----------------------------------------------------------------------------
+
+
+def build_spot_row(
+    spot: SpotDTO,
+    conditions: MarineConditions,
+    query: ComparisonQuery,
+    columns: Sequence[int],
+    cfg: ComparisonConfig,
+) -> SpotRowView:
+    """1 釣り場の行を組み立てる。``cells`` は ``columns`` と同じ数・順序。"""
+    day = next((d for d in conditions.daily if d.date == query.date), None)
+    return SpotRowView(
+        spot_id=spot.id,
+        name=spot.name,
+        type_label=spot.spot_type.label_ja,
+        failed=False,
+        failure_message=None,
+        day=_day_summary(day),
+        tide=_tide_summary(conditions, day),
+        notices=(),
+        cells=_build_cells(spot, conditions, query.date, columns, cfg),
+    )
