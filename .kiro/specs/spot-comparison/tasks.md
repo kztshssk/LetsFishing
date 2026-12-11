@@ -44,7 +44,7 @@
   - _Depends: 2.1_
   - _Requirements: 3.2, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 7.1, 8.2_
 
-- [ ] 2.4 潮・まずめの採点項目と、1 時刻のスコアの集計を実装する
+- [x] 2.4 潮・まずめの採点項目と、1 時刻のスコアの集計を実装する
   - 満潮・干潮の前後の設定時間内を加点し、推定の満干なら説明にその旨を加える。潮汐データがなければ「データなし」
   - その日の潮回りに応じた点数を付け、日の出・日の入りの前後の設定時間内を朝まずめ・夕まずめとして加点する
   - 基準点と 7 項目の点の合計を範囲に収める前の値として保持し、0〜100 に収めたスコアと、収めたかどうかを返す。項目は常に定められた順で 7 件
@@ -170,3 +170,4 @@
 - 2.1: `classify_tide_movement(at, extremes, near_minutes)` の near_minutes には、GridBuilder（3.2）が `display.near_extreme_minutes` を渡す。採点（2.4）はこの関数を使わず、`extremes_from_daily` の ExtremePoint 列と `scoring.tide_movement.window_minutes` で判定する
 - 2.2: 「今日」は `app.comparison.query.today_in_jst(clock())` で求める（router 4.x ではこれを使い、同じ処理を重複させない）。`date=` のような空の値は「不正」として扱い、2.9 の通知を出す。列の時刻は、日中の開始と終了を両方含む（4〜19 時を 3 時間間隔にすると 4,7,10,13,16,19）
 - 2.3: scoring には公開の項目関数 `score_wind_speed` / `score_wind_relation` / `score_wave` / `score_precipitation`（引数 (HourInputs, SpotProfile, ScoringConfig) → ScoreItem）がある。ScoreItemKey の 7 種、HourInputs、SCORE_ITEM_LABELS_JA、round_half_up（floor(x+0.5)）は定義済みなので、2.4 は潮・まずめの項目と HourScore / score_hour を足すだけでよい。風向の value_text は度数で書く（labels を import できないため）。風向関係の名前は scoring の非公開 `_WIND_RELATION_NAMES_JA` にある（2.5 で共有を検討する）
+- 2.4: `score_hour(inputs, profile, config) -> HourScore` が完成した。算出不可（風速・波高・降水がすべて None）のときは score=None で、7 項目すべてを欠損として返す。top_plus / top_minus は点が 0 でない項目から選び、同点なら宣言順で先の項目にする

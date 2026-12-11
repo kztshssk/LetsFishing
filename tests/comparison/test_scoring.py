@@ -1,10 +1,13 @@
-"""ScoringEngine（採点項目と風向関係の判定）の単体テスト。
+"""ScoringEngine（採点項目と風向関係の判定、1 時刻の集計）の単体テスト。
 
 2.3: 風速・風向き・波高・降水の採点項目と、風向と海側の方位の関係の判定
 （3.2, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 7.1, 8.2）。
+2.4: 潮の動き・潮回り・まずめの採点項目と、1 時刻のスコアの集計
+（5.1, 5.8, 5.9, 5.10, 5.11, 6.2, 6.4, 7.1, 7.2, 7.3）。
 """
 
-from datetime import datetime
+from dataclasses import replace
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -16,17 +19,24 @@ from app.comparison.config import (
 )
 from app.comparison.scoring import (
     HourInputs,
+    HourScore,
     ScoreItem,
     ScoreItemKey,
     SpotProfile,
     WindRelation,
     angular_difference_deg,
     classify_wind_relation,
+    score_hour,
+    score_mazume,
     score_precipitation,
+    score_tide_movement,
+    score_tide_phase,
     score_wave,
     score_wind_relation,
     score_wind_speed,
 )
+from app.comparison.tide_view import ExtremeKind, ExtremePoint
+from app.conditions.models import TidePhase
 from app.core.time import JST
 from app.spots.models import SpotType
 
@@ -352,3 +362,319 @@ def test_items_are_deterministic(cfg: ScoringConfig) -> None:
     spot = _spot(SpotType.ROCKY)
     for scorer in (score_wind_speed, score_wind_relation, score_wave, score_precipitation):
         assert scorer(inputs, spot, cfg) == scorer(inputs, spot, cfg)
+
+
+# --- 潮の動き（5.8） ---------------------------------------------------------------
+
+
+def _extreme(
+    hour: int, minute: int = 0, kind: ExtremeKind = ExtremeKind.HIGH, *, estimated: bool = False
+) -> ExtremePoint:
+    return ExtremePoint(
+        time=datetime(2026, 12, 10, hour, minute, tzinfo=JST),
+        kind=kind,
+        tide_cm=150.0,
+        estimated=estimated,
+    )
+
+
+@pytest.mark.parametrize(
+    ("offset_min", "points"),
+    [(0, 8), (120, 8), (-120, 8), (121, 0), (-121, 0), (-60, 8)],
+)
+def test_tide_movement_window_boundaries(cfg: ScoringConfig, offset_min: int, points: int) -> None:
+    high = _extreme(9)
+    at = high.time + timedelta(minutes=offset_min)
+    item = score_tide_movement(_inputs(time=at, tide_extremes=(high,)), _spot(), cfg)
+    assert item.key is ScoreItemKey.TIDE_MOVEMENT
+    assert item.points == points
+    assert item.missing is False
+    assert item.label_ja == "潮の動き"
+
+
+def test_tide_movement_within_window_explains_nearest_extreme(cfg: ScoringConfig) -> None:
+    extremes = (
+        _extreme(2, 30, ExtremeKind.LOW),
+        _extreme(6, 12),
+        _extreme(12, 40, ExtremeKind.LOW),
+    )
+    item = score_tide_movement(_inputs(tide_extremes=extremes), _spot(), cfg)  # 07:00
+    assert item.points == 8
+    assert item.value_text == "満潮 06:12"
+    assert item.explanation == "満潮 06:12 の前後 2 時間"
+
+
+def test_tide_movement_low_tide_and_estimated(cfg: ScoringConfig) -> None:
+    low = _extreme(8, 0, ExtremeKind.LOW, estimated=True)
+    item = score_tide_movement(_inputs(tide_extremes=(low,)), _spot(), cfg)
+    assert item.points == 8
+    assert item.value_text == "干潮 08:00（推定）"
+    assert item.explanation == "干潮 08:00 の前後 2 時間（推定）"
+
+
+def test_tide_movement_outside_window(cfg: ScoringConfig) -> None:
+    extremes = (_extreme(1, 0, ExtremeKind.LOW), _extreme(13, 30))
+    item = score_tide_movement(_inputs(tide_extremes=extremes), _spot(), cfg)  # 07:00
+    assert item.points == 0
+    assert item.missing is False
+    assert item.value_text == "直近の満干 干潮 01:00"
+    assert item.explanation == "満干の前後 2 時間の外"
+
+
+def test_tide_movement_uses_extreme_of_previous_day(cfg: ScoringConfig) -> None:
+    prev_high = ExtremePoint(
+        time=datetime(2026, 12, 9, 23, 30, tzinfo=JST),
+        kind=ExtremeKind.HIGH,
+        tide_cm=180.0,
+        estimated=False,
+    )
+    at = datetime(2026, 12, 10, 1, 0, tzinfo=JST)
+    item = score_tide_movement(_inputs(time=at, tide_extremes=(prev_high,)), _spot(), cfg)
+    assert item.points == 8
+    assert item.value_text == "満潮 12/09 23:30"
+
+
+def test_tide_movement_empty_extremes_is_not_missing(cfg: ScoringConfig) -> None:
+    item = score_tide_movement(_inputs(tide_extremes=()), _spot(), cfg)
+    assert item.points == 0
+    assert item.missing is False
+    assert item.value_text == "満干なし"
+
+
+def test_tide_movement_missing_without_tide_data(cfg: ScoringConfig) -> None:
+    item = score_tide_movement(_inputs(tide_extremes=None), _spot(), cfg)
+    _assert_missing(item, ScoreItemKey.TIDE_MOVEMENT)
+
+
+def test_tide_movement_uses_configured_window(cfg: ScoringConfig) -> None:
+    custom = cfg.model_copy(
+        update={"tide_movement": cfg.tide_movement.model_copy(update={"window_minutes": 90})}
+    )
+    item = score_tide_movement(_inputs(tide_extremes=(_extreme(5, 30),)), _spot(), custom)
+    assert item.points == 8  # 07:00 の 90 分前
+    assert item.explanation == "満潮 05:30 の前後 90 分"
+    item = score_tide_movement(_inputs(tide_extremes=(_extreme(5, 29),)), _spot(), custom)
+    assert item.points == 0
+
+
+# --- 潮回り（5.9） -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("phase", "points", "name"),
+    [
+        (TidePhase.SPRING, 5, "大潮"),
+        (TidePhase.MIDDLE, 3, "中潮"),
+        (TidePhase.NEAP, 0, "小潮"),
+        (TidePhase.LONG, -3, "長潮"),
+        (TidePhase.YOUNG, -2, "若潮"),
+    ],
+)
+def test_tide_phase_points(cfg: ScoringConfig, phase: TidePhase, points: int, name: str) -> None:
+    item = score_tide_phase(_inputs(tide_phase=phase), _spot(), cfg)
+    assert item.key is ScoreItemKey.TIDE_PHASE
+    assert item.points == points
+    assert item.value_text == name
+    assert item.explanation == name
+    assert item.missing is False
+
+
+def test_tide_phase_missing(cfg: ScoringConfig) -> None:
+    item = score_tide_phase(_inputs(tide_phase=None), _spot(), cfg)
+    _assert_missing(item, ScoreItemKey.TIDE_PHASE)
+
+
+# --- まずめ（5.10） ----------------------------------------------------------------
+
+SUNRISE = datetime(2026, 12, 10, 6, 31, tzinfo=JST)
+SUNSET = datetime(2026, 12, 10, 16, 40, tzinfo=JST)
+
+
+@pytest.mark.parametrize(
+    ("at", "points", "explanation"),
+    [
+        (SUNRISE, 10, "朝まずめ（日の出 06:31）"),
+        (SUNRISE - timedelta(minutes=60), 10, "朝まずめ（日の出 06:31）"),
+        (SUNRISE + timedelta(minutes=60), 10, "朝まずめ（日の出 06:31）"),
+        (SUNRISE + timedelta(minutes=61), 0, "まずめの時間外"),
+        (SUNSET - timedelta(minutes=60), 10, "夕まずめ（日の入り 16:40）"),
+        (SUNSET + timedelta(minutes=60), 10, "夕まずめ（日の入り 16:40）"),
+        (SUNSET - timedelta(minutes=61), 0, "まずめの時間外"),
+        (datetime(2026, 12, 10, 12, 0, tzinfo=JST), 0, "まずめの時間外"),
+    ],
+)
+def test_mazume_windows(cfg: ScoringConfig, at: datetime, points: int, explanation: str) -> None:
+    item = score_mazume(_inputs(time=at, sunrise=SUNRISE, sunset=SUNSET), _spot(), cfg)
+    assert item.key is ScoreItemKey.MAZUME
+    assert item.label_ja == "まずめ"
+    assert item.points == points
+    assert item.explanation == explanation
+    assert item.value_text == "日の出 06:31・日の入り 16:40"
+    assert item.missing is False
+
+
+def test_mazume_with_only_sunset(cfg: ScoringConfig) -> None:
+    at = SUNSET + timedelta(minutes=30)
+    item = score_mazume(_inputs(time=at, sunrise=None, sunset=SUNSET), _spot(), cfg)
+    assert item.points == 10
+    assert item.value_text == "日の入り 16:40"
+    assert item.missing is False
+
+
+def test_mazume_missing_without_sun_times(cfg: ScoringConfig) -> None:
+    item = score_mazume(_inputs(sunrise=None, sunset=None), _spot(), cfg)
+    _assert_missing(item, ScoreItemKey.MAZUME)
+
+
+# --- 1 時刻の集計（5.1, 6.2, 6.4, 7.2, 7.3） ----------------------------------------
+
+
+def _full_inputs(**overrides: Any) -> HourInputs:
+    """7 項目すべてに値がある入力（07:00、満潮 06:12、大潮、日の出 06:31）。"""
+    values: dict[str, Any] = {
+        "tide_extremes": (_extreme(6, 12), _extreme(12, 40, ExtremeKind.LOW)),
+        "tide_phase": TidePhase.SPRING,
+        "sunrise": SUNRISE,
+        "sunset": SUNSET,
+    }
+    values.update(overrides)
+    return _inputs(**values)
+
+
+def test_score_hour_sums_base_and_items(cfg: ScoringConfig) -> None:
+    # 風速 3.0 → +5、南風・海側南 → 向かい風 −10（堤防 ×1）、波 0.3 → +10、降水 0 → 0、
+    # 満潮 06:12 → +8、大潮 → +5、朝まずめ → +10。50 + 28 = 78
+    result = score_hour(_full_inputs(), _spot(), cfg)
+    assert isinstance(result, HourScore)
+    assert [i.key for i in result.items] == list(ScoreItemKey)
+    assert [i.points for i in result.items] == [5, -10, 10, 0, 8, 5, 10]
+    assert result.base_points == 50
+    assert result.raw_total == 78
+    assert result.score == 78
+    assert result.clamped is False
+    assert result.has_missing is False
+
+
+def test_score_hour_top_plus_and_minus_prefer_declared_order_on_ties(cfg: ScoringConfig) -> None:
+    result = score_hour(_full_inputs(), _spot(), cfg)
+    # +10 が 波高 と まずめ で同点 → 宣言順で先の波高
+    assert result.top_plus is not None
+    assert result.top_plus.key is ScoreItemKey.WAVE
+    assert result.top_minus is not None
+    assert result.top_minus.key is ScoreItemKey.WIND_RELATION
+
+
+def test_score_hour_tied_minus_prefers_declared_order(cfg: ScoringConfig) -> None:
+    # 風速 7.0 → −10、向かい風 −10 で同点 → 宣言順で先の風速
+    result = score_hour(_full_inputs(wind_speed_ms=7.0), _spot(), cfg)
+    assert result.top_minus is not None
+    assert result.top_minus.key is ScoreItemKey.WIND_SPEED
+
+
+def test_score_hour_largest_magnitude_wins(cfg: ScoringConfig) -> None:
+    # 風速 9.0 → −25 が向かい風 −10 より大きな減点
+    result = score_hour(_full_inputs(wind_speed_ms=9.0), _spot(), cfg)
+    assert result.top_minus is not None
+    assert result.top_minus.key is ScoreItemKey.WIND_SPEED
+    assert result.top_minus.points == -25
+
+
+def test_score_hour_without_plus_or_minus(cfg: ScoringConfig) -> None:
+    # 風速 5.0 → 0、横風 → 0、波なし（欠損）、降水 0 → 0、潮・まずめは欠損
+    inputs = _inputs(wind_speed_ms=5.0, wind_direction_deg=90.0, wave_height_m=None)
+    result = score_hour(inputs, _spot(), cfg)
+    assert result.top_plus is None
+    assert result.top_minus is None
+    assert result.raw_total == 50
+    assert result.score == 50
+
+
+def test_score_hour_clamps_above_100(cfg: ScoringConfig) -> None:
+    custom = cfg.model_copy(update={"base_points": 95})
+    # 追い風（北風・海側南）+5、ほか 5 + 10 + 0 + 8 + 5 + 10 → 95 + 43 = 138
+    result = score_hour(_full_inputs(wind_direction_deg=0.0), _spot(), custom)
+    assert result.raw_total == 138
+    assert result.score == 100
+    assert result.clamped is True
+
+
+def test_score_hour_clamps_below_0(cfg: ScoringConfig) -> None:
+    custom = cfg.model_copy(update={"base_points": 10})
+    # 風速 9 → −25、向かい風 −15（磯）、波 2.0 → −30、降水 5 → −20、潮・まずめなし
+    inputs = _inputs(wind_speed_ms=9.0, wave_height_m=2.0, precipitation_mm=5.0)
+    result = score_hour(inputs, _spot(SpotType.ROCKY), custom)
+    assert result.raw_total == 10 - 25 - 15 - 30 - 20
+    assert result.score == 0
+    assert result.clamped is True
+
+
+def test_score_hour_exactly_at_bound_is_not_clamped(cfg: ScoringConfig) -> None:
+    custom = cfg.model_copy(update={"base_points": 100})
+    # 風速 5.0 → 0、横風 → 0、波 0.7 → +5（堤防）、降水 0.5 → −5、潮・まずめなし
+    inputs = _inputs(
+        wind_speed_ms=5.0, wind_direction_deg=90.0, wave_height_m=0.7, precipitation_mm=0.5
+    )
+    result = score_hour(inputs, _spot(), custom)
+    assert result.raw_total == 100
+    assert result.score == 100
+    assert result.clamped is False
+
+
+def test_score_hour_raw_total_matches_base_plus_items(cfg: ScoringConfig) -> None:
+    for inputs in (
+        _full_inputs(),
+        _inputs(),
+        _full_inputs(wind_speed_ms=9.0, wave_height_m=None),
+    ):
+        result = score_hour(inputs, _spot(SpotType.SURF), cfg)
+        assert result.raw_total is not None
+        assert result.raw_total == result.base_points + sum(i.points for i in result.items)
+        assert result.score == min(100, max(0, result.raw_total))
+
+
+def test_score_hour_partial_missing_sets_flag(cfg: ScoringConfig) -> None:
+    result = score_hour(_full_inputs(wave_height_m=None), _spot(), cfg)
+    assert result.score is not None
+    assert result.has_missing is True
+    _assert_missing(result.items[2], ScoreItemKey.WAVE)
+
+
+def test_score_hour_not_computable_when_wind_wave_precipitation_all_missing(
+    cfg: ScoringConfig,
+) -> None:
+    inputs = _full_inputs(wind_speed_ms=None, wave_height_m=None, precipitation_mm=None)
+    result = score_hour(inputs, _spot(), cfg)
+    assert result.score is None
+    assert result.raw_total is None
+    assert result.clamped is False
+    assert result.base_points == 50
+    assert [i.key for i in result.items] == list(ScoreItemKey)
+    for item in result.items:
+        _assert_missing(item, item.key)
+    assert result.has_missing is True
+    assert result.top_plus is None
+    assert result.top_minus is None
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        {"wind_speed_ms": None, "wave_height_m": None},
+        {"wind_speed_ms": None, "precipitation_mm": None},
+        {"wave_height_m": None, "precipitation_mm": None},
+    ],
+)
+def test_score_hour_computable_with_one_of_three_present(
+    cfg: ScoringConfig, missing: dict[str, Any]
+) -> None:
+    result = score_hour(_full_inputs(**missing), _spot(), cfg)
+    assert result.score is not None
+    assert result.has_missing is True
+
+
+def test_score_hour_is_deterministic(cfg: ScoringConfig) -> None:
+    inputs = _full_inputs(wind_speed_ms=6.2, wind_direction_deg=200.0, wave_height_m=1.2)
+    spot = _spot(SpotType.ROCKY)
+    first = score_hour(inputs, spot, cfg)
+    assert score_hour(inputs, spot, cfg) == first
+    assert score_hour(replace(inputs), spot, cfg) == first
