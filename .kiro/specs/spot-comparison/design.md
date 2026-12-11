@@ -734,7 +734,7 @@ class DetailView:
     spot_name: str
     type_label: str
     time_label: str                        # "12/9（水）06:00"
-    conditions: tuple[ConditionLine, ...]  # 風速・風向・関係・突風・天気・降水・波高・波周期・波向・うねり波高・周期・波向・潮位（基準面付き）・潮の動き
+    conditions: tuple[ConditionLine, ...]  # 風速・風向・関係・突風・天気・降水・波高・波周期・波向・うねり波高・周期・波向・潮位（基準面付き）・潮の動き・潮回り・日の出・日の入り
     score: HourScore
     band: ScoreBand
     notices: tuple[QualityNotice, ...]

@@ -67,6 +67,11 @@ def today_in_jst(now: datetime) -> date:
     return ensure_aware(now).astimezone(JST).date()
 
 
+def date_label_ja(day: date) -> str:
+    """月日と曜日の表示（例: "12/9（水）"）。日付タブと詳細の時刻で共通に使う。"""
+    return f"{day.month}/{day.day}（{_WEEKDAYS_JA[day.weekday()]}）"
+
+
 def _relative_label(days_ahead: int) -> str:
     if days_ahead == 0:
         return "今日"
@@ -83,7 +88,7 @@ def date_options(today: date) -> tuple[DateOption, ...]:
         options.append(
             DateOption(
                 date=day,
-                label=f"{day.month}/{day.day}（{_WEEKDAYS_JA[day.weekday()]}）",
+                label=date_label_ja(day),
                 relative_label=_relative_label(days_ahead),
             )
         )

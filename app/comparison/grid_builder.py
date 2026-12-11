@@ -39,10 +39,10 @@ from app.comparison.labels import (
     weather_label,
 )
 from app.comparison.query import (
-    _WEEKDAYS_JA,
     ComparisonQuery,
     ParsedQuery,
     column_hours,
+    date_label_ja,
     date_options,
     to_query_string,
 )
@@ -511,7 +511,7 @@ def _text_or_missing(text: str | None) -> str:
 def _detail_time_label(at: datetime) -> str:
     """詳細の時刻の表示（例: "12/9（水）06:00"）。"""
     local = at.astimezone(JST)
-    return f"{local.month}/{local.day}（{_WEEKDAYS_JA[local.weekday()]}）{local:%H:%M}"
+    return f"{date_label_ja(local.date())}{local:%H:%M}"
 
 
 def _tide_level_text(tide: TideInfo, hourly: HourlyConditions | None) -> str:
