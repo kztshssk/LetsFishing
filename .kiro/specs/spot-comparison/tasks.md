@@ -25,7 +25,7 @@
   - _Boundary: TideView_
   - _Requirements: 3.1, 4.2_
 
-- [ ] 2.2 (P) 表示する日付と列の時刻をクエリから決める
+- [x] 2.2 (P) 表示する日付と列の時刻をクエリから決める
   - 今日から 3 日後までの 4 日を日付の選択肢（日付・曜日・今日/明日/n日後）として作る
   - 日付・表示間隔（1 / 3 時間）・表示範囲（終日 / 日中）の引数を解釈し、未指定は既定値（翌日・3 時間・日中）、不正値や範囲外の日付は既定値に置き換えて無効だった項目を記録する
   - 表示範囲の開始時刻から表示間隔ごとに列の時刻を並べ、選択内容を URL のクエリ文字列に戻せるようにする
@@ -168,3 +168,4 @@
 - 1.1: pytest は `--import-mode=importlib` で動く（テスト同士の import は不可）。`tests/comparison/conftest.py` には次がある: FixedClock（2026-12-09 09:00 JST、set_now で変更）/ make_spot / make_conditions（tide=jma|fallback|none, far_grid_km, missing, stale, 上書き）/ FakeConditionsProvider（calls, max_concurrency, set_result, delay_s）/ autouse の respx ネットワーク遮断。TestClient と get_clock / get_comparison_config の差し替えフィクスチャは 1.2 / 4.1 で追加する。上流の既知の不足: 気象庁潮位のとき TIDE の SourceStatus.fetched_at は None
 - 1.2: `get_comparison_config` は functools.cache でプロセス内に1回だけ読み込む（テストでは `cache_clear()` で消す）。設定モデルは strict=True（int の欄に float や文字列を書くとエラー）。起動時の検証フック `validate_config_on_startup` と、テスト用の差し替えフィクスチャは 4.1 で作る
 - 2.1: `classify_tide_movement(at, extremes, near_minutes)` の near_minutes には、GridBuilder（3.2）が `display.near_extreme_minutes` を渡す。採点（2.4）はこの関数を使わず、`extremes_from_daily` の ExtremePoint 列と `scoring.tide_movement.window_minutes` で判定する
+- 2.2: 「今日」は `app.comparison.query.today_in_jst(clock())` で求める（router 4.x ではこれを使い、同じ処理を重複させない）。`date=` のような空の値は「不正」として扱い、2.9 の通知を出す。列の時刻は、日中の開始と終了を両方含む（4〜19 時を 3 時間間隔にすると 4,7,10,13,16,19）
