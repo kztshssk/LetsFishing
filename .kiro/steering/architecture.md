@@ -1,9 +1,9 @@
-# Architecture & Layer Conventions
+# アーキテクチャとレイヤー規約
 
 > 各 spec の design に散らばっているレイヤー規約を、プロジェクト共通のルールとしてまとめたもの。新しい機能パッケージやモジュールを追加するときは、ここを正本とする。
 > 機能領域の分け方は `structure.md`、技術選定は `tech.md` を参照。
 
-## Architectural Style
+## アーキテクチャの方式
 
 **機能パッケージ（feature-first）＋ 薄いレイヤー ＋ 純粋なコアと I/O の殻**
 
@@ -12,7 +12,7 @@
 - ヘキサゴナル（ports & adapters）は採用しない。理由は、CRUD が中心で、外部ソースもそれぞれ 1 実装しかなく、抽象を増やす負担が利点を上回るため。抽象インターフェース（`Protocol`）は、テストで差し替える必要がある境界にだけ置く（例: `comparison` の `ConditionsProvider`）
 - テストのしやすさは、ポートではなく次の 3 つで確保する: FastAPI の `dependency_overrides`、起動フックでの注入、respx
 
-## Package Dependency Rules
+## パッケージ間の依存ルール
 
 ```
 app.main ──► 各 feature.py（main だけが import する）
@@ -45,7 +45,7 @@ spots / conditions / comparison ──► core
 
 境界を越えて受け渡すのは DTO（frozen な Pydantic モデルか dataclass）だけにする。ORM エンティティ、httpx クライアント、`Session` を返り値として外に出さない。
 
-## Layer Roles (inside a feature package)
+## レイヤーの役割（機能パッケージ内）
 
 各機能は、必要なレイヤーだけを持つ。依存は表の上から下へ向かい、**各モジュールは自分より上の層だけを import する**。
 
@@ -86,14 +86,14 @@ from app.conditions.cache import ConditionsCache        # 違反（層 3 → 層
 from app.spots.router import router                     # 違反（層 8 → 層 10）
 ```
 
-## Composition & Lifecycle
+## 組み立てとライフサイクル
 
 - 機能を組み込む手順: `app/<feature>/feature.py` に `<NAME>_FEATURE = FeatureModule(...)` を定義し、`app/main.py` に「import 1 行」と「`DEFAULT_FEATURES` への追加 1 要素」を足すだけにする
 - `DEFAULT_FEATURES` は依存の順（spots → conditions → comparison）に並べる。起動フックはこの順で、終了フックは逆順で実行される
 - `feature.py` が自機能の `orm` を import することで、テーブルが `Base.metadata` に登録される。`init_db` が 1 回の `create_all` で全テーブルを作る
 - 長寿命のオブジェクト（httpx クライアント、サービス）は、起動フックで生成して `app.state` に置き、`dependencies` 経由で取り出す。モジュールの大域変数にエンジンやクライアントを置かない
 
-## Enforcement
+## 規約の検査
 
 | 規約 | 検査方法 |
 |---|---|
@@ -105,7 +105,7 @@ from app.spots.router import router                     # 違反（層 8 → 層
 - 新しい機能パッケージを追加するときは、そのパッケージ用の境界テスト（禁止モジュールを import すると失敗するもの）を必ず加える
 - パッケージ内の順序も自動で検査したくなった場合は、import-linter の `layers` 契約を `pyproject.toml` に追加する（未導入）
 
-## When to Revisit
+## 見直すタイミング
 
 次の場合は、ポート（`Protocol`）の追加やヘキサゴナルへの移行を再検討し、このファイルを更新する:
 - 同じ種類の外部ソース（予報、潮位）が 2 実装以上になった
