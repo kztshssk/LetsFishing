@@ -18,7 +18,7 @@
   - _Requirements: 1.4, 2.6, 9.1, 9.2, 9.3, 9.4, 9.5, 11.2_
 
 - [ ] 2. 純粋ロジック: 潮の動き、表示条件、スコアリングエンジン、表示ラベル
-- [ ] 2.1 (P) 満干の時刻から潮の動きを判定する
+- [x] 2.1 (P) 満干の時刻から潮の動きを判定する
   - 取得期間全体の満潮・干潮を時刻順の 1 列にまとめる
   - ある時刻について、設定幅以内の満潮・干潮を「満潮付近」「干潮付近」とし、それ以外は直前（なければ直後）の満干から「上げ」「下げ」を判定する。満干がなければ判定なし
   - 完了状態: 満潮付近・干潮付近・上げ・下げ・日付をまたぐ直前の満干・満干なしの各ケースが単体テストで期待どおりに判定される
@@ -167,3 +167,4 @@
 ## Implementation Notes
 - 1.1: pytest は `--import-mode=importlib` で動く（テスト同士の import は不可）。`tests/comparison/conftest.py` には次がある: FixedClock（2026-12-09 09:00 JST、set_now で変更）/ make_spot / make_conditions（tide=jma|fallback|none, far_grid_km, missing, stale, 上書き）/ FakeConditionsProvider（calls, max_concurrency, set_result, delay_s）/ autouse の respx ネットワーク遮断。TestClient と get_clock / get_comparison_config の差し替えフィクスチャは 1.2 / 4.1 で追加する。上流の既知の不足: 気象庁潮位のとき TIDE の SourceStatus.fetched_at は None
 - 1.2: `get_comparison_config` は functools.cache でプロセス内に1回だけ読み込む（テストでは `cache_clear()` で消す）。設定モデルは strict=True（int の欄に float や文字列を書くとエラー）。起動時の検証フック `validate_config_on_startup` と、テスト用の差し替えフィクスチャは 4.1 で作る
+- 2.1: `classify_tide_movement(at, extremes, near_minutes)` の near_minutes には、GridBuilder（3.2）が `display.near_extreme_minutes` を渡す。採点（2.4）はこの関数を使わず、`extremes_from_daily` の ExtremePoint 列と `scoring.tide_movement.window_minutes` で判定する
