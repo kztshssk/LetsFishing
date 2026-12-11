@@ -15,6 +15,8 @@
 - 取得失敗の釣り場は失敗メッセージだけの行（``build_failed_row``）（7.4）
 - 一覧（``build_grid``）の行は取得結果と同じ順序（1.1）。出典は成功した釣り場から
   ``provider`` で重複排除し Open-Meteo → 気象庁の順（``merge_attributions``）（10.1）
+- セル詳細（``build_detail``）: 選択した時刻の全条件値（単位付き、欠損は「—」、潮位は基準面を
+  併記）、採点の内訳（``HourScore``）、スコア帯、行の警告、気象・波の取得時刻（3.6, 4.1, 6.3, 6.4）
 
 I/O・時計を持たない純粋モジュール。
 """
@@ -37,6 +39,7 @@ from app.comparison.labels import (
     weather_label,
 )
 from app.comparison.query import (
+    _WEEKDAYS_JA,
     ComparisonQuery,
     ParsedQuery,
     column_hours,
@@ -58,8 +61,11 @@ from app.comparison.tide_view import (
     extremes_from_daily,
 )
 from app.comparison.view_models import (
+    NO_DATA_LABEL,
     CellView,
+    ConditionLine,
     DaySummaryView,
+    DetailView,
     ExtremeView,
     GridView,
     QualityNotice,
@@ -101,6 +107,12 @@ _ATTRIBUTION_ORDER: Final[tuple[str, ...]] = ("open_meteo", "jma")
 
 # 減点の表示に使う記号（U+2212 MINUS SIGN）
 _MINUS_SIGN: Final[str] = "−"
+
+# 詳細で欠けた条件値の表示（3.7）
+_MISSING_VALUE_TEXT: Final[str] = "—"
+
+# 詳細の取得時刻に示すソース（気象・波）
+_DETAIL_FETCHED_AT_SOURCES: Final[tuple[SourceKind, ...]] = (SourceKind.FORECAST, SourceKind.MARINE)
 
 
 # --- 共通の書式 --------------------------------------------------------------------
@@ -179,41 +191,49 @@ def _hour_inputs(
     )
 
 
+def _wind_relation_label(inputs: HourInputs, spot: SpotDTO, cfg: ComparisonConfig) -> str | None:
+    """風向と海側の方位の関係の表示。風向が欠けていれば None。"""
+    if inputs.wind_direction_deg is None:
+        return None
+    relation = classify_wind_relation(
+        inputs.wind_direction_deg, spot.sea_bearing_deg, cfg.scoring.wind_relation
+    )
+    return WIND_RELATION_LABELS_JA[relation]
+
+
+def _tide_movement_label(inputs: HourInputs, cfg: ComparisonConfig) -> str | None:
+    """潮の動きの表示。潮汐データがない・満干がなければ None。"""
+    if inputs.tide_extremes is None:
+        return None
+    movement = classify_tide_movement(
+        inputs.time, inputs.tide_extremes, cfg.display.near_extreme_minutes
+    )
+    return TIDE_MOVEMENT_LABELS_JA[movement] if movement is not None else None
+
+
+def _score(inputs: HourInputs, spot: SpotDTO, cfg: ComparisonConfig) -> HourScore:
+    profile = SpotProfile(spot_type=spot.spot_type, sea_bearing_deg=spot.sea_bearing_deg)
+    return score_hour(inputs, profile, cfg.scoring)
+
+
 def _cell(
     hour: int,
-    at: datetime,
     hourly: HourlyConditions | None,
     inputs: HourInputs,
     spot: SpotDTO,
     cfg: ComparisonConfig,
 ) -> CellView:
-    direction = inputs.wind_direction_deg
-    relation_label: str | None = None
-    if direction is not None:
-        relation = classify_wind_relation(
-            direction, spot.sea_bearing_deg, cfg.scoring.wind_relation
-        )
-        relation_label = WIND_RELATION_LABELS_JA[relation]
-
-    movement_label: str | None = None
-    if inputs.tide_extremes is not None:
-        movement = classify_tide_movement(
-            at, inputs.tide_extremes, cfg.display.near_extreme_minutes
-        )
-        movement_label = TIDE_MOVEMENT_LABELS_JA[movement] if movement is not None else None
-
-    profile = SpotProfile(spot_type=spot.spot_type, sea_bearing_deg=spot.sea_bearing_deg)
-    score = score_hour(inputs, profile, cfg.scoring)
+    score = _score(inputs, spot, cfg)
     return CellView(
         hour=hour,
         wind_speed_ms=inputs.wind_speed_ms,
         wind_gust_ms=hourly.wind_gust_ms if hourly else None,
-        wind_direction_label=compass16_ja(direction),
-        wind_relation_label=relation_label,
+        wind_direction_label=compass16_ja(inputs.wind_direction_deg),
+        wind_relation_label=_wind_relation_label(inputs, spot, cfg),
         weather_label=weather_label(hourly.weather_code if hourly else None),
         precipitation_mm=inputs.precipitation_mm,
         wave_height_m=inputs.wave_height_m,
-        tide_movement_label=movement_label,
+        tide_movement_label=_tide_movement_label(inputs, cfg),
         badge=_badge(score, cfg.display),
     )
 
@@ -241,7 +261,7 @@ def _build_cells(
         hourly = hourly_by_time.get(at)
         day = daily_by_date.get(at.date())
         inputs = _hour_inputs(at, hourly, day, conditions, extremes)
-        cells.append(_cell(hour, at, hourly, inputs, spot, cfg))
+        cells.append(_cell(hour, hourly, inputs, spot, cfg))
     return tuple(cells)
 
 
@@ -471,4 +491,115 @@ def build_grid(
         invalid_fields=tuple(parsed.invalid_fields),
         attributions=merge_attributions(succeeded),
         generated_at=now,
+    )
+
+
+# --- セル詳細 ----------------------------------------------------------------------
+
+
+def _number_text(value: float | None, unit: str) -> str:
+    """小数第 1 位までの値と単位（例: "3.0 m/s"）。欠損は「—」（3.7）。"""
+    if value is None:
+        return _MISSING_VALUE_TEXT
+    return f"{value:.1f} {unit}"
+
+
+def _text_or_missing(text: str | None) -> str:
+    return _MISSING_VALUE_TEXT if text is None else text
+
+
+def _detail_time_label(at: datetime) -> str:
+    """詳細の時刻の表示（例: "12/9（水）06:00"）。"""
+    local = at.astimezone(JST)
+    return f"{local.month}/{local.day}（{_WEEKDAYS_JA[local.weekday()]}）{local:%H:%M}"
+
+
+def _tide_level_text(tide: TideInfo, hourly: HourlyConditions | None) -> str:
+    """潮位の値（cm）と基準面（4.1）。潮汐データがなければ「データなし」（4.6）。"""
+    if tide.source is None:
+        return NO_DATA_LABEL
+    tide_cm = hourly.tide_cm if hourly else None
+    if tide_cm is None:
+        return _MISSING_VALUE_TEXT
+    return f"{round_half_up(tide_cm)} cm（{tide.datum_label_ja}）"
+
+
+def _detail_conditions(
+    hourly: HourlyConditions | None,
+    day: DailyConditions | None,
+    inputs: HourInputs,
+    conditions: MarineConditions,
+    spot: SpotDTO,
+    cfg: ComparisonConfig,
+) -> tuple[ConditionLine, ...]:
+    """詳細の条件値の一覧。順序は風 → 天気・降水 → 波 → うねり → 潮 → 日別の値。"""
+
+    def value(field: str) -> float | None:
+        return getattr(hourly, field) if hourly is not None else None
+
+    has_tide = conditions.tide.source is not None
+    movement = _tide_movement_label(inputs, cfg)
+    phase = day.tide_phase if day else None
+    lines: tuple[tuple[str, str], ...] = (
+        ("風速", _number_text(value("wind_speed_ms"), "m/s")),
+        ("風向", _text_or_missing(compass16_ja(value("wind_direction_deg")))),
+        ("風向と海側の関係", _text_or_missing(_wind_relation_label(inputs, spot, cfg))),
+        ("最大瞬間風速", _number_text(value("wind_gust_ms"), "m/s")),
+        ("天気", _text_or_missing(weather_label(hourly.weather_code if hourly else None))),
+        ("降水量", _number_text(value("precipitation_mm"), "mm")),
+        ("有義波高", _number_text(value("wave_height_m"), "m")),
+        ("波の周期", _number_text(value("wave_period_s"), "秒")),
+        ("波向", _text_or_missing(compass16_ja(value("wave_direction_deg")))),
+        ("うねりの波高", _number_text(value("swell_wave_height_m"), "m")),
+        ("うねりの周期", _number_text(value("swell_wave_period_s"), "秒")),
+        ("うねりの波向", _text_or_missing(compass16_ja(value("swell_wave_direction_deg")))),
+        ("潮位", _tide_level_text(conditions.tide, hourly)),
+        ("潮の動き", _text_or_missing(movement) if has_tide else NO_DATA_LABEL),
+        ("潮回り", _text_or_missing(TIDE_PHASE_LABELS_JA[phase] if phase else None)),
+        ("日の出", _text_or_missing(_clock_label(day.sunrise if day else None))),
+        ("日の入り", _text_or_missing(_clock_label(day.sunset if day else None))),
+    )
+    return tuple(ConditionLine(label=label, value_text=text) for label, text in lines)
+
+
+def _detail_fetched_at_label(conditions: MarineConditions) -> str | None:
+    """気象・波の取得時刻（例: "気象: 12/9 08:55 取得、波: 12/9 08:55 取得"）。
+
+    欠損のソースは示さない。どちらも欠損なら None。
+    """
+    parts = [
+        f"{_STALE_SOURCE_LABELS_JA[s.source]}: {_fetched_at_label(s.fetched_at)}"
+        for kind in _DETAIL_FETCHED_AT_SOURCES
+        for s in conditions.sources
+        if s.source is kind and s.state is not SourceState.MISSING
+    ]
+    return "、".join(parts) if parts else None
+
+
+def build_detail(
+    spot: SpotDTO,
+    conditions: MarineConditions,
+    at: datetime,
+    cfg: ComparisonConfig,
+) -> DetailView:
+    """1 釣り場・1 時刻のセル詳細を組み立てる（3.6, 4.1, 6.3, 6.4）。
+
+    ``at`` は選択日の毎正時（Asia/Tokyo aware）。採点は一覧のセルと同じ入力で行い、
+    ``score`` の内訳 7 件の点と基準点の合計は ``raw_total`` に一致する（範囲に収めたかは
+    ``clamped``）。警告は一覧の行と同じ ``row_notices``。
+    """
+    local = at.astimezone(JST)
+    hourly = next((h for h in conditions.hourly if h.time == local), None)
+    day = next((d for d in conditions.daily if d.date == local.date()), None)
+    inputs = _hour_inputs(local, hourly, day, conditions, _tide_extremes(conditions))
+    score = _score(inputs, spot, cfg)
+    return DetailView(
+        spot_name=spot.name,
+        type_label=spot.spot_type.label_ja,
+        time_label=_detail_time_label(local),
+        conditions=_detail_conditions(hourly, day, inputs, conditions, spot, cfg),
+        score=score,
+        band=score_band(score.score, cfg.display),
+        notices=row_notices(conditions),
+        fetched_at_label=_detail_fetched_at_label(conditions),
     )

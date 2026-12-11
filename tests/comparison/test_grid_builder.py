@@ -23,10 +23,12 @@ from app.comparison.config import (
 )
 from app.comparison.fetcher import FETCH_FAILED_MESSAGE, SpotFetchResult
 from app.comparison.grid_builder import (
+    build_detail,
     build_failed_row,
     build_grid,
     build_spot_row,
     merge_attributions,
+    row_notices,
     score_band,
 )
 from app.comparison.query import (
@@ -39,6 +41,7 @@ from app.comparison.query import (
 from app.comparison.view_models import (
     NO_DATA_LABEL,
     CellView,
+    DetailView,
     ExtremeView,
     QualityNotice,
     SpotRowView,
@@ -831,3 +834,192 @@ def test_build_grid_uses_query_columns(
     grid = build_grid(parsed, today, results, 0, cfg, fixed_now)
     assert grid.columns == tuple(range(24))
     assert [c.hour for c in grid.rows[0].cells] == list(range(24))
+
+
+# --- セル詳細（3.4） -----------------------------------------------------------------
+
+
+def _detail(
+    spot: SpotDTO, conditions: MarineConditions, at: datetime, cfg: ComparisonConfig
+) -> DetailView:
+    return build_detail(spot, conditions, at, cfg)
+
+
+def _lines(detail: DetailView) -> dict[str, str]:
+    return {line.label: line.value_text for line in detail.conditions}
+
+
+def _with_base_points(cfg: ComparisonConfig, base: int) -> ComparisonConfig:
+    scoring = cfg.scoring.model_copy(update={"base_points": base})
+    return cfg.model_copy(update={"scoring": scoring})
+
+
+_DETAIL_LABELS = [
+    "風速",
+    "風向",
+    "風向と海側の関係",
+    "最大瞬間風速",
+    "天気",
+    "降水量",
+    "有義波高",
+    "波の周期",
+    "波向",
+    "うねりの波高",
+    "うねりの周期",
+    "うねりの波向",
+    "潮位",
+    "潮の動き",
+    "潮回り",
+    "日の出",
+    "日の入り",
+]
+
+
+def test_detail_lists_all_condition_values_with_units_in_order(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    spot = make_spot(name="城ヶ島 磯", spot_type=SpotType.ROCKY, sea_bearing_deg=180)
+    detail = _detail(spot, make_conditions(), _at(selected, 7), cfg)
+
+    assert detail.spot_name == "城ヶ島 磯"
+    assert detail.type_label == "磯"
+    assert detail.time_label == "12/10（木）07:00"
+    assert [line.label for line in detail.conditions] == _DETAIL_LABELS
+    lines = _lines(detail)
+    assert lines["風速"] == "3.0 m/s"
+    assert lines["風向"] == "北"
+    assert lines["風向と海側の関係"] == "追い風"
+    assert lines["最大瞬間風速"] == "5.0 m/s"
+    assert lines["天気"] == "晴れ"
+    assert lines["降水量"] == "0.0 mm"
+    assert lines["有義波高"] == "0.6 m"
+    assert lines["波の周期"] == "6.0 秒"
+    assert lines["波向"] == "南"
+    assert lines["うねりの波高"] == "0.4 m"
+    assert lines["うねりの周期"] == "9.0 秒"
+    assert lines["うねりの波向"] == "南"
+    # 7 時の潮位 166.67 cm → 167 cm、基準面を併記（4.1）
+    assert lines["潮位"] == "167 cm（潮位表基準面）"
+    # 満潮 6:20 から 40 分後（満潮付近 30 分の外）→ 下げ
+    assert lines["潮の動き"] == "下げ"
+    assert lines["潮回り"] == "中潮"
+    assert lines["日の出"] == "06:45"
+    assert lines["日の入り"] == "16:30"
+
+
+def test_detail_fallback_tide_shows_msl_datum_and_notice(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    conditions = make_conditions(tide="fallback")
+    detail = _detail(make_spot(), conditions, _at(selected, 6), cfg)
+
+    lines = _lines(detail)
+    assert lines["潮位"] == "180 cm（平均海面）"
+    assert lines["潮の動き"] == "満潮付近"
+    assert [n.kind for n in detail.notices] == ["tide_fallback"]
+    assert "平均海面" in detail.notices[0].message
+
+
+def test_detail_without_tide_shows_no_data(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    detail = _detail(make_spot(), make_conditions(tide="none"), _at(selected, 7), cfg)
+    lines = _lines(detail)
+    assert lines["潮位"] == NO_DATA_LABEL
+    assert lines["潮の動き"] == NO_DATA_LABEL
+
+
+def test_detail_missing_values_show_dash_not_zero(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    at = _at(selected, 7)
+    conditions = make_conditions(
+        missing=[SourceKind.FORECAST],
+        hourly_overrides={at: {"swell_wave_period_s": None, "tide_cm": None}},
+    )
+    lines = _lines(_detail(make_spot(), conditions, at, cfg))
+
+    for label in ("風速", "風向", "風向と海側の関係", "最大瞬間風速", "天気", "降水量"):
+        assert lines[label] == "—", label
+    assert lines["うねりの周期"] == "—"
+    # 潮汐データはあるがその時刻の値が欠けている → 「—」（基準面は付けない）
+    assert lines["潮位"] == "—"
+    assert lines["有義波高"] == "0.6 m"
+
+
+def test_detail_score_breakdown_matches_raw_total(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    at = _at(selected, 7)
+    detail = _detail(make_spot(), make_conditions(), at, cfg)
+    score = detail.score
+
+    assert len(score.items) == 7
+    assert score.base_points == cfg.scoring.base_points
+    assert score.raw_total == score.base_points + sum(i.points for i in score.items)
+    assert score.clamped is False
+    assert score.score == score.raw_total
+    assert detail.band == score_band(score.score, cfg.display)
+    # 一覧のセルと同じスコア
+    row = _row(make_spot(), make_conditions(), _query(selected), cfg)
+    assert _cell(row, 7).badge.score == score.score
+
+
+def test_detail_reports_clamped_total(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    detail = _detail(make_spot(), make_conditions(), _at(selected, 7), _with_base_points(cfg, 100))
+    score = detail.score
+    assert score.raw_total is not None
+    assert score.raw_total == 100 + sum(i.points for i in score.items)
+    assert score.raw_total > 100
+    assert score.score == 100
+    assert score.clamped is True
+
+
+def test_detail_not_computable(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    detail = _detail(
+        make_spot(),
+        make_conditions(missing=[SourceKind.FORECAST, SourceKind.MARINE]),
+        _at(selected, 7),
+        cfg,
+    )
+    assert detail.score.score is None
+    assert detail.band == "none"
+    assert len(detail.score.items) == 7
+    assert detail.score.has_missing is True
+    assert "missing_source" in [n.kind for n in detail.notices]
+    lines = _lines(detail)
+    assert lines["風速"] == "—"
+    assert lines["有義波高"] == "—"
+
+
+def test_detail_carries_row_notices(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    conditions = make_conditions(far_grid_km=12.3, stale=[SourceKind.FORECAST], tide="fallback")
+    detail = _detail(make_spot(), conditions, _at(selected, 7), cfg)
+    assert detail.notices == row_notices(conditions)
+    assert [n.kind for n in detail.notices] == ["far_grid", "stale", "tide_fallback"]
+
+
+def test_detail_fetched_at_label_for_forecast_and_marine(
+    make_spot: MakeSpot, make_conditions: MakeConditions, selected: date, cfg: ComparisonConfig
+) -> None:
+    at = _at(selected, 7)
+    fresh = _detail(make_spot(), make_conditions(), at, cfg)
+    assert fresh.fetched_at_label == "気象: 12/9 08:55 取得、波: 12/9 08:55 取得"
+
+    stale = _detail(make_spot(), make_conditions(stale=[SourceKind.FORECAST]), at, cfg)
+    assert stale.fetched_at_label == "気象: 12/9 02:00 取得、波: 12/9 08:55 取得"
+
+    # 欠損のソースは取得時刻を示さない
+    no_marine = _detail(make_spot(), make_conditions(missing=[SourceKind.MARINE]), at, cfg)
+    assert no_marine.fetched_at_label == "気象: 12/9 08:55 取得"
+
+    neither = _detail(
+        make_spot(), make_conditions(missing=[SourceKind.FORECAST, SourceKind.MARINE]), at, cfg
+    )
+    assert neither.fetched_at_label is None

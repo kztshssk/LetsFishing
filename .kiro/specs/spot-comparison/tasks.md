@@ -86,7 +86,7 @@
   - _Depends: 3.1_
   - _Requirements: 1.1, 6.6, 7.4, 8.1, 8.3, 8.4, 10.1_
 
-- [ ] 3.4 セル詳細の表示データを組み立てる
+- [x] 3.4 セル詳細の表示データを組み立てる
   - 選択した時刻の全条件値（風・突風・天気・降水・波高・波の周期と波向・うねりの波高・周期・波向・潮位と基準面・潮の動き）を、欠損は「—」で並べる
   - スコアの内訳（7 項目）、基準点、範囲に収める前の合計、範囲に収めたかどうか、行の警告、気象・波の取得時刻を詳細にまとめる
   - 完了状態: 詳細の条件値の並びと潮位の基準面併記、内訳 7 件と合計の一致、算出不可時の表示データが単体テストで確認できる
@@ -175,3 +175,4 @@
 - 3.1: `fetch_conditions_for_spots(provider, spots, today, max_concurrent)` は asyncio を使う。router（4.2）からは `today_in_jst(clock())` と `config.fetch.max_concurrent_spots` を渡す。生成ごとの INFO 集計ログ（釣り場数・失敗数・所要時間）は router 4.2 で出す。fetcher が WARNING を出すのは想定外の例外だけ
 - 3.2: view_models の型とフィールド名は design の ViewModels 節と一致している。`build_spot_row(spot, conditions, query, columns, cfg)` は、`is_best=False` と `notices=()` を仮の値として返す。3.3 で警告と最高スコアの強調を反映し、その結果が build_spot_row または build_grid の出力に出ることをテストする。`TideSummaryView.status_label` は available=False のとき「データなし」を返す（テンプレート 4.3 で使う）
 - 3.3: `row_notices(conditions)` は公開関数で、3.4 の詳細表示でも使える。`build_grid(parsed, today, results, hidden_spot_count, cfg, now)` と `build_failed_row(spot, message)` と `merge_attributions` を追加した。気象庁潮位の fetched_at が None のときは、stale の通知に「取得時刻不明」と出す
+- 3.4: `build_detail(spot, conditions, at, cfg)` の `conditions` は 17 行（design の列挙に潮回り・日の出・日の入りを加えた）。潮汐データがなければ潮位・潮の動きは「データなし」、値の欠損は「—」。`fetched_at_label` は気象・波のうち欠損でないソースだけを示す。router（4.4）は `at` を選択日の `hour` 時（JST aware）で渡す。曜日の表記に query の非公開名 `_WEEKDAYS_JA` を使っている（公開の定数にするのは今後の検討事項）
