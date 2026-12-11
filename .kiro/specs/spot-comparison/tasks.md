@@ -1,6 +1,6 @@
 # Implementation Plan
 
-- [ ] 1. 基盤: 機能パッケージ、テスト基盤、採点設定
+- [x] 1. 基盤: 機能パッケージ、テスト基盤、採点設定
 - [x] 1.1 比較機能のパッケージとテスト基盤を用意する
   - 比較機能のパッケージ（テンプレート・静的ファイルの置き場を含む）と、テスト用のディレクトリを作る
   - 上流の釣り場 DTO と条件データ DTO を、値を差し替えて組み立てられるテスト用ファクトリを用意する（気象庁潮位・代替潮位・潮汐なし、遠方格子点、ソース欠損、古いデータの各パターン）
@@ -9,7 +9,7 @@
   - 完了状態: ファクトリが上流の DTO 検証（aware 時刻、日数×24 行、ソース 3 件）を通る値を返し、フェイクとファクトリを使う空のテストが pytest で成功する
   - _Requirements: 7.4, 11.2, 11.3_
 
-- [ ] 1.2 採点・表示・取得の設定ファイルの読み込みと検証を実装する
+- [x] 1.2 採点・表示・取得の設定ファイルの読み込みと検証を実装する
   - 基準点、風速・降水・種別ごとの波高の帯域表、風向関係の角度・点数・種別の重み・微風の下限、満干とまずめの前後時間と点数、潮回りごとの点数を設定として表す
   - 表示上限の釣り場数、日中の開始・終了時刻、スコア帯の境界、満潮付近・干潮付近の幅、同時要求の釣り場数を同じ設定ファイルで表す
   - 運用者向けのコメント付きの既定設定ファイルを同梱し、環境変数 `LETSFISHING_COMPARISON_CONFIG_PATH` でパスが指定されていればそのファイルを優先して読む。プロセス内では 1 回だけ読み込む
@@ -166,3 +166,4 @@
 
 ## Implementation Notes
 - 1.1: pytest は `--import-mode=importlib` で動く（テスト同士の import は不可）。`tests/comparison/conftest.py` には次がある: FixedClock（2026-12-09 09:00 JST、set_now で変更）/ make_spot / make_conditions（tide=jma|fallback|none, far_grid_km, missing, stale, 上書き）/ FakeConditionsProvider（calls, max_concurrency, set_result, delay_s）/ autouse の respx ネットワーク遮断。TestClient と get_clock / get_comparison_config の差し替えフィクスチャは 1.2 / 4.1 で追加する。上流の既知の不足: 気象庁潮位のとき TIDE の SourceStatus.fetched_at は None
+- 1.2: `get_comparison_config` は functools.cache でプロセス内に1回だけ読み込む（テストでは `cache_clear()` で消す）。設定モデルは strict=True（int の欄に float や文字列を書くとエラー）。起動時の検証フック `validate_config_on_startup` と、テスト用の差し替えフィクスチャは 4.1 で作る
