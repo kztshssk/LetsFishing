@@ -1,7 +1,7 @@
 # Implementation Plan
 
 - [ ] 1. 基盤: 機能パッケージ、テスト基盤、採点設定
-- [ ] 1.1 比較機能のパッケージとテスト基盤を用意する
+- [x] 1.1 比較機能のパッケージとテスト基盤を用意する
   - 比較機能のパッケージ（テンプレート・静的ファイルの置き場を含む）と、テスト用のディレクトリを作る
   - 上流の釣り場 DTO と条件データ DTO を、値を差し替えて組み立てられるテスト用ファクトリを用意する（気象庁潮位・代替潮位・潮汐なし、遠方格子点、ソース欠損、古いデータの各パターン）
   - 条件データサービスの代わりに使うフェイクを用意し、呼び出し回数・引数・同時実行数の最大値を記録できるようにする。固定時計も用意し、フェイクの「今日」と比較側の時計が同じ固定時計を使うようにする（実際の条件データサービスを使うテストではその時計も同じ固定時計にそろえる）
@@ -163,3 +163,6 @@
   - 完了状態: 任意のブラウザテストが成功する（外部タイルや外部 API への要求はルートで遮断する）
   - _Depends: 5.1_
   - _Requirements: 2.7, 3.6, 11.4_
+
+## Implementation Notes
+- 1.1: pytest は `--import-mode=importlib` で動く（テスト同士の import は不可）。`tests/comparison/conftest.py` には次がある: FixedClock（2026-12-09 09:00 JST、set_now で変更）/ make_spot / make_conditions（tide=jma|fallback|none, far_grid_km, missing, stale, 上書き）/ FakeConditionsProvider（calls, max_concurrency, set_result, delay_s）/ autouse の respx ネットワーク遮断。TestClient と get_clock / get_comparison_config の差し替えフィクスチャは 1.2 / 4.1 で追加する。上流の既知の不足: 気象庁潮位のとき TIDE の SourceStatus.fetched_at は None
