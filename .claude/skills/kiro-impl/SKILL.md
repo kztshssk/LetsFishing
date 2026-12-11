@@ -1,6 +1,6 @@
 ---
 name: kiro-impl
-description: Implement approved tasks using TDD with native subagent dispatch. Runs all pending tasks autonomously or selected tasks manually.
+description: 承認済みのタスクを TDD で実装する。サブエージェントで未完了タスクをすべて自律実行するか、指定したタスクを手動で実行する。
 disable-model-invocation: true
 allowed-tools: Read, Write, Edit, MultiEdit, Bash, Glob, Grep, Agent, WebSearch, WebFetch
 argument-hint: <feature-name> [task-numbers] [--review required|inline|off]

@@ -1,6 +1,6 @@
 ---
 name: kiro-spec-quick
-description: Quick spec generation with interactive or automatic mode
+description: spec を対話モードまたは自動モードで一気に作成する。
 allowed-tools: Read, Skill, Bash, Write, Glob, Agent
 argument-hint: <project-description> [--auto]
 ---

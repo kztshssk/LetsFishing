@@ -1,6 +1,6 @@
 ---
 name: kiro-spec-tasks
-description: Generate implementation tasks from requirements and design. Use when creating actionable task lists.
+description: 要件と設計から実装タスクを作成する。実行可能なタスク一覧を作るときに使う。
 allowed-tools: Read, Write, Edit, Glob, Grep, Agent
 argument-hint: <feature-name> [-y] [--sequential]
 metadata:

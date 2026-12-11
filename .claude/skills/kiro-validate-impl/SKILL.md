@@ -1,6 +1,6 @@
 ---
 name: kiro-validate-impl
-description: Validate feature-level integration after all tasks are implemented. Checks cross-task consistency, full test suite, and overall spec coverage.
+description: 全タスク実装後に機能単位の統合を検証する。タスク間の整合性、全テスト、spec 全体の網羅を確認する。
 allowed-tools: Read, Bash, Grep, Glob, Agent
 argument-hint: <feature-name> [task-numbers]
 ---

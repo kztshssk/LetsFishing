@@ -1,6 +1,6 @@
 ---
 name: kiro-spec-requirements
-description: Generate EARS-format requirements based on project description and steering context. Use when generating requirements from project description.
+description: プロジェクトの説明と steering をもとに EARS 形式の要件を作成する。
 allowed-tools: Read, Write, Edit, Glob, Grep, Agent, WebSearch, WebFetch, AskUserQuestion
 metadata:
   shared-rules: "ears-format.md, requirements-review-gate.md"

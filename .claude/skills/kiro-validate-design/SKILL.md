@@ -1,6 +1,6 @@
 ---
 name: kiro-validate-design
-description: Interactive technical design quality review and validation. Use when reviewing design before implementation.
+description: 技術設計の品質を対話的にレビュー・検証する。実装前の設計レビューに使う。
 allowed-tools: Read, Grep, Glob, AskUserQuestion
 argument-hint: <feature-name>
 metadata:

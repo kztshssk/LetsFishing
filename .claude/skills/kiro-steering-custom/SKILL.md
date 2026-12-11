@@ -1,6 +1,6 @@
 ---
 name: kiro-steering-custom
-description: Create custom steering documents for specialized project contexts. Use when creating domain-specific steering files.
+description: 特定の領域向けのカスタム steering ドキュメントを作成する。
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 metadata:
   shared-rules: "steering-principles.md"

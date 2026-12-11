@@ -1,6 +1,6 @@
 ---
 name: kiro-spec-init
-description: Initialize a new specification with detailed project description
+description: プロジェクトの説明から新しい spec を初期化する。
 allowed-tools: Bash, Read, Write, Glob, AskUserQuestion
 argument-hint: <project-description>
 ---

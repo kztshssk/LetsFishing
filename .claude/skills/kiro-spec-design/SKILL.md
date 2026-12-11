@@ -1,6 +1,6 @@
 ---
 name: kiro-spec-design
-description: Generate comprehensive technical design translating requirements (WHAT) into architecture (HOW) with discovery process. Use when creating architecture from requirements.
+description: 要件（WHAT）をアーキテクチャ（HOW）に落とし込む技術設計を、調査を経て作成する。要件から設計を作るときに使う。
 allowed-tools: Read, Write, Edit, Grep, Glob, WebSearch, WebFetch, Agent
 argument-hint: <feature-name> [-y]
 metadata:

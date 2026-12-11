@@ -1,6 +1,6 @@
 ---
 name: kiro-review
-description: Review a task implementation against approved specs, task boundaries, and verification evidence. Use after an implementer finishes a task, after remediation, or before accepting a task as complete.
+description: タスクの実装を承認済み spec・タスクの範囲・検証結果と照らしてレビューする。実装完了後、修正後、またはタスクを完了と認める前に使う。
 allowed-tools: Read, Bash, Grep, Glob
 argument-hint: <task-id>
 ---

@@ -1,6 +1,6 @@
 ---
 name: kiro-validate-gap
-description: Analyze implementation gap between requirements and existing codebase. Use when planning integration with existing systems.
+description: 要件と既存コードベースの差分を分析する。既存システムとの統合を計画するときに使う。
 allowed-tools: Read, Write, Grep, Glob, WebSearch, WebFetch
 argument-hint: <feature-name>
 metadata:

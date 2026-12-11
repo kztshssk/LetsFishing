@@ -1,6 +1,6 @@
 ---
 name: kiro-discovery
-description: Entry point for new work. Determines the best action path or work decomposition (update existing spec, create new spec, mixed decomposition, or no spec needed) and refines ideas through structured dialogue.
+description: 新しい作業の入口。既存 spec の更新・新規 spec 作成・複数への分解・spec 不要のどれが最適かを判断し、対話を通じてアイデアを具体化する。
 disable-model-invocation: true
 allowed-tools: Read, Write, Glob, Grep, Agent, WebSearch, WebFetch, AskUserQuestion
 argument-hint: <idea-or-request>

@@ -1,6 +1,6 @@
 ---
 name: kiro-spec-status
-description: Show specification status and progress
+description: spec の状態と進捗を表示する。
 allowed-tools: Read, Glob, Grep
 argument-hint: <feature-name>
 ---

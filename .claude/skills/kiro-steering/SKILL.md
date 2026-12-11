@@ -1,6 +1,6 @@
 ---
 name: kiro-steering
-description: Maintain .kiro/steering/ as persistent project memory (bootstrap/sync). Use when initializing or updating steering documents.
+description: .kiro/steering/ をプロジェクトの永続的な記憶として作成・同期する。steering の初期化や更新に使う。
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 metadata:
   shared-rules: "steering-principles.md"

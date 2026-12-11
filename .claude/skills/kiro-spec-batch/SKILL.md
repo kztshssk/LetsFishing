@@ -1,6 +1,6 @@
 ---
 name: kiro-spec-batch
-description: Create complete specs (requirements, design, tasks) for all features in roadmap.md using parallel subagent dispatch by dependency wave.
+description: roadmap.md にある全機能の spec（要件・設計・タスク）を、依存関係の段階ごとにサブエージェントで並列作成する。
 allowed-tools: Read, Glob, Grep, Agent
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: kiro-debug
-description: Investigate implementation failures using root-cause-first debugging. Use when an implementer is blocked, verification fails, or repeated remediation does not converge.
+description: 実装の失敗を根本原因優先で調査する。実装担当が行き詰まったとき、検証が失敗したとき、修正を繰り返しても収束しないときに使う。
 allowed-tools: Read, Bash, Grep, Glob, WebSearch, WebFetch
 argument-hint: <failure-summary>
 ---

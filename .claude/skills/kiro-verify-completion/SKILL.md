@@ -1,6 +1,6 @@
 ---
 name: kiro-verify-completion
-description: Verify completion and success claims with fresh evidence. Use before claiming a task is complete, a fix works, tests pass, or a feature is ready for GO.
+description: 完了・成功の主張を新しい証拠で確認する。タスク完了、修正の有効性、テスト成功、リリース可否を主張する前に使う。
 allowed-tools: Read, Bash, Grep, Glob
 argument-hint: <claim-type> <claim>
 ---
