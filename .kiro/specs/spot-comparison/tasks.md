@@ -59,7 +59,7 @@
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 4.3, 8.3_
 
 - [ ] 3. 組み立て: 並行取得と表示データ
-- [ ] 3.1 (P) 複数釣り場の条件データを並行数の上限付きで取得する
+- [x] 3.1 (P) 複数釣り場の条件データを並行数の上限付きで取得する
   - 釣り場ごとに 1 回だけ、今日から 3 日後までの期間と釣り場の潮位観測地点コードで条件データを要求する。リトライはしない
   - 同時に要求する釣り場の数を設定値以下に抑え、結果は入力の釣り場の順序で返す
   - 期間の検証エラーや想定外の例外は、その釣り場だけの取得失敗（利用者向けメッセージ付き）に変換し、想定外の例外は警告ログに残す
@@ -172,3 +172,4 @@
 - 2.3: scoring には公開の項目関数 `score_wind_speed` / `score_wind_relation` / `score_wave` / `score_precipitation`（引数 (HourInputs, SpotProfile, ScoringConfig) → ScoreItem）がある。ScoreItemKey の 7 種、HourInputs、SCORE_ITEM_LABELS_JA、round_half_up（floor(x+0.5)）は定義済みなので、2.4 は潮・まずめの項目と HourScore / score_hour を足すだけでよい。風向の value_text は度数で書く（labels を import できないため）。風向関係の名前は scoring の非公開 `_WIND_RELATION_NAMES_JA` にある（2.5 で共有を検討する）
 - 2.4: `score_hour(inputs, profile, config) -> HourScore` が完成した。算出不可（風速・波高・降水がすべて None）のときは score=None で、7 項目すべてを欠損として返す。top_plus / top_minus は点が 0 でない項目から選び、同点なら宣言順で先の項目にする
 - 2.5: labels の `WIND_RELATION_LABELS_JA` は、scoring の非公開名 `_WIND_RELATION_NAMES_JA` を読み取り専用にして公開したもの（定義は scoring にある）。SourceState の表示名の表は設計になく、stale / tide_fallback の通知文は grid_builder（3.2/3.3）が組み立てる。stale の通知例は「気象: 12/8 …」の短い表記で、SOURCE_KIND_LABELS_JA（「気象（風・降水・天気）」）とは違う
+- 3.1: `fetch_conditions_for_spots(provider, spots, today, max_concurrent)` は asyncio を使う。router（4.2）からは `today_in_jst(clock())` と `config.fetch.max_concurrent_spots` を渡す。生成ごとの INFO 集計ログ（釣り場数・失敗数・所要時間）は router 4.2 で出す。fetcher が WARNING を出すのは想定外の例外だけ
