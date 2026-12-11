@@ -86,7 +86,7 @@ def assemble(
                     wind_direction_deg=_pick(forecast_series, "wind_direction_deg", fi),
                     wind_gust_ms=_pick(forecast_series, "wind_gust_ms", fi),
                     precipitation_mm=_pick(forecast_series, "precipitation_mm", fi),
-                    weather_code=_pick(forecast_series, "weather_code", fi),
+                    weather_code=_pick_weather_code(forecast_series, fi),
                     wave_height_m=_pick(marine_series, "wave_height_m", mi),
                     wave_direction_deg=_pick(marine_series, "wave_direction_deg", mi),
                     wave_period_s=_pick(marine_series, "wave_period_s", mi),
@@ -170,6 +170,12 @@ def _pick(
     if series is None or index is None:
         return None
     return getattr(series, field)[index]
+
+
+def _pick_weather_code(series: ForecastSeries | None, index: int | None) -> int | None:
+    if series is None or index is None:
+        return None
+    return series.weather_code[index]
 
 
 def _load_status(kind: SourceKind, load: SourceLoad) -> SourceStatus:

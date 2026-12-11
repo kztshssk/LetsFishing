@@ -50,7 +50,7 @@ class OpenMeteoClient:
 
     async def fetch_forecast(self, lat: float, lon: float, start: date, end: date) -> str:
         """気象予報の応答本文（JSON テキスト）を取得する。失敗は ``SourceFetchError``。"""
-        params = {
+        params: dict[str, str | float] = {
             "latitude": lat,
             "longitude": lon,
             "hourly": ",".join(FORECAST_HOURLY_VARIABLES),
@@ -63,7 +63,7 @@ class OpenMeteoClient:
 
     async def fetch_marine(self, lat: float, lon: float, start: date, end: date) -> str:
         """海洋予報の応答本文（JSON テキスト）を取得する。失敗は ``SourceFetchError``。"""
-        params = {
+        params: dict[str, str | float] = {
             "latitude": lat,
             "longitude": lon,
             "hourly": ",".join(MARINE_HOURLY_VARIABLES),

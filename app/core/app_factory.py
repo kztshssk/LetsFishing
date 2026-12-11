@@ -83,8 +83,12 @@ def _build_lifespan(
     return lifespan
 
 
-async def _not_found_aware_handler(request: Request, exc: StarletteHTTPException) -> Response:
-    """404 かつ HTML 要求なら共通レイアウトの 404 画面、それ以外は FastAPI 既定の処理。"""
+async def _not_found_aware_handler(request: Request, exc: Exception) -> Response:
+    """404 かつ HTML 要求なら共通レイアウトの 404 画面、それ以外は FastAPI 既定の処理。
+
+    ``StarletteHTTPException`` に登録する。Starlette の型に合わせて引数は ``Exception`` で受ける。
+    """
+    assert isinstance(exc, StarletteHTTPException)
     if exc.status_code == 404 and "text/html" in request.headers.get("accept", ""):
         return templates.TemplateResponse(
             request, "errors/not_found.html", status_code=404, headers=exc.headers

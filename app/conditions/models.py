@@ -23,7 +23,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict
 from app.core.time import JST, ensure_aware
 
 SCHEMA_VERSION: Final[str] = "1.0"
-TIMEZONE_NAME: Final[str] = "Asia/Tokyo"
+TIMEZONE_NAME: Final[Literal["Asia/Tokyo"]] = "Asia/Tokyo"
 
 
 def _to_jst(value: datetime) -> datetime:

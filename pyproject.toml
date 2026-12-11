@@ -21,6 +21,7 @@ dependencies = [
 [dependency-groups]
 # 開発用依存。後続 spec はここへ追加する（例: respx）
 dev = [
+    "mypy>=2.4.1",
     "pytest>=8.0",
     # marine-conditions: httpx のモック（テストから実ネットワークに出さない）
     "respx>=0.21",
@@ -39,6 +40,17 @@ pythonpath = ["."]
 # 同名のテストファイル（例: tests/spots/test_service.py と tests/conditions/test_service.py）を使えるようにする
 # 非同期テストは anyio の pytest プラグイン（anyio 同梱、@pytest.mark.anyio）を使う。pytest-asyncio は使わない
 addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["app"]
+# pydantic / pydantic-settings のモデル（BaseSettings の既定値・環境変数からの読み込み）を正しく型検査する
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
 
 [tool.ruff]
 target-version = "py312"
