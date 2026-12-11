@@ -1,65 +1,65 @@
-# Agentic SDLC and Spec-Driven Development
+# エージェント型 SDLC と仕様駆動開発
 
-Kiro-style Spec-Driven Development on an agentic SDLC
+エージェント型 SDLC 上で行う、Kiro 方式の仕様駆動開発（Spec-Driven Development）
 
-## Project Context
+## プロジェクトの前提
 
-### Paths
+### パス
 - Steering: `.kiro/steering/`
 - Specs: `.kiro/specs/`
 
-### Steering vs Specification
+### Steering と Specification の違い
 
-**Steering** (`.kiro/steering/`) - Guide AI with project-wide rules and context
-**Specs** (`.kiro/specs/`) - Formalize development process for individual features
+**Steering**（`.kiro/steering/`）- プロジェクト全体のルールと前提で AI を方向づける
+**Specs**（`.kiro/specs/`）- 機能ごとの開発プロセスを形式化する
 
-### Active Specifications
-- Check `.kiro/specs/` for active specifications
-- Use `/kiro-spec-status [feature-name]` to check progress
+### 進行中の Specification
+- 進行中の spec は `.kiro/specs/` で確認する
+- 進捗は `/kiro-spec-status [feature-name]` で確認する
 
-## Development Guidelines
-- Think in English, generate responses in Japanese. All Markdown content written to project files (e.g., requirements.md, design.md, tasks.md, research.md, validation reports) MUST be written in the target language configured for this specification (see spec.json.language).
+## 開発ガイドライン
+- 思考は英語で行い、応答は日本語で生成する。プロジェクトのファイルに書く Markdown（requirements.md、design.md、tasks.md、research.md、検証レポートなど）は、すべてその spec に設定された言語（spec.json.language を参照）で書かなければならない。
 
-## Minimal Workflow
-- Phase 0 (optional): `/kiro-steering`, `/kiro-steering-custom`
-- Discovery: `/kiro-discovery "idea"` — determines action path, writes brief.md + roadmap.md for multi-spec projects
-- Phase 1 (Specification):
-  - Single spec: `/kiro-spec-quick {feature} [--auto]` or step by step:
+## 最小ワークフロー
+- フェーズ 0（任意）: `/kiro-steering`、`/kiro-steering-custom`
+- Discovery: `/kiro-discovery "idea"` — 進め方を決め、複数 spec のプロジェクトでは brief.md と roadmap.md を作成する
+- フェーズ 1（Specification）:
+  - 単一の spec: `/kiro-spec-quick {feature} [--auto]`、または段階的に:
     - `/kiro-spec-init "description"`
     - `/kiro-spec-requirements {feature}`
-    - `/kiro-validate-gap {feature}` (optional: for existing codebase)
+    - `/kiro-validate-gap {feature}`（任意: 既存コードベースがある場合）
     - `/kiro-spec-design {feature} [-y]`
-    - `/kiro-validate-design {feature}` (optional: design review)
+    - `/kiro-validate-design {feature}`（任意: 設計レビュー）
     - `/kiro-spec-tasks {feature} [-y]`
-  - Multi-spec: `/kiro-spec-batch` — creates all specs from roadmap.md in parallel by dependency wave
-- Phase 2 (Implementation): `/kiro-impl {feature} [tasks] [--review required|inline|off]`
-  - Without task numbers: autonomous mode (subagent per task + independent review + final validation)
-  - With task numbers: manual mode (selected tasks in main context, still reviewer-gated before completion)
-  - `--review off` skips task-local review; use it intentionally and keep `/kiro-validate-impl {feature}` as the final quality gate
-  - `/kiro-validate-impl {feature}` (standalone re-validation)
-- Progress check: `/kiro-spec-status {feature}` (use anytime)
+  - 複数の spec: `/kiro-spec-batch` — roadmap.md のすべての spec を、依存関係の段階ごとに並列で作成する
+- フェーズ 2（実装）: `/kiro-impl {feature} [tasks] [--review required|inline|off]`
+  - タスク番号なし: 自律モード（タスクごとのサブエージェント + 独立したレビュー + 最終検証）
+  - タスク番号あり: 手動モード（選んだタスクをメインのコンテキストで実行し、完了前にはやはりレビューを通す）
+  - `--review off` はタスク単位のレビューを省く。意図して使い、最終の品質ゲートとして `/kiro-validate-impl {feature}` は必ず残す
+  - `/kiro-validate-impl {feature}`（単独での再検証）
+- 進捗確認: `/kiro-spec-status {feature}`（いつでも使える）
 
-## Skills Structure
-Skills are located in `.claude/skills/kiro-*/SKILL.md`
-- Each skill is a directory with a `SKILL.md` file
-- Skills run inline with access to conversation context
-- Skills may delegate parallel research to subagents for efficiency
-- Additional files (templates, examples) can be added to skill directories
-- `kiro-review` — task-local adversarial review protocol used by reviewer subagents
-- `kiro-debug` — root-cause-first debug protocol used by debugger subagents
-- `kiro-verify-completion` — fresh-evidence gate before success or completion claims
-- Use skills explicitly requested by the user and skills relevant to the task's domain, including design, accessibility, and UX.
-- Select skills from their descriptions or metadata first, then read only the selected skills and the references needed for the task.
-- Follow explicit host and project rules and retain required workflow checks. Do not skip relevant skills just because the task is small.
+## スキルの構成
+スキルは `.claude/skills/kiro-*/SKILL.md` にある
+- 各スキルは `SKILL.md` を持つディレクトリ
+- スキルは会話のコンテキストを参照しながらインラインで実行される
+- 効率のため、スキルは並列の調査をサブエージェントに任せることがある
+- スキルのディレクトリには追加のファイル（テンプレート、例）を置ける
+- `kiro-review` — レビュー担当のサブエージェントが使う、タスク単位の批判的レビューの手順
+- `kiro-debug` — デバッグ担当のサブエージェントが使う、根本原因優先のデバッグ手順
+- `kiro-verify-completion` — 成功や完了を主張する前に、新しい証拠で確認するためのゲート
+- ユーザーが明示的に求めたスキルと、タスクの領域（設計、アクセシビリティ、UX を含む）に関係するスキルを使う。
+- まず説明やメタデータからスキルを選び、選んだスキルとタスクに必要な参考資料だけを読む。
+- ホストとプロジェクトの明示的なルールに従い、必須のワークフローのチェックは省かない。タスクが小さいという理由だけで関係するスキルを飛ばさない。
 
-## Development Rules
-- 3-phase approval workflow: Requirements → Design → Tasks → Implementation
-- Human review required each phase; use `-y` only for intentional fast-track
-- Keep steering current and verify alignment with `/kiro-spec-status`
-- Follow the user's instructions precisely, and within that scope act autonomously: gather the necessary context and complete the requested work end-to-end in this run, asking questions only when essential information is missing or the instructions are critically ambiguous.
+## 開発ルール
+- 3 フェーズの承認ワークフロー: 要件 → 設計 → タスク → 実装
+- 各フェーズで人間のレビューが必要。`-y` は意図して早送りするときだけ使う
+- steering を最新に保ち、`/kiro-spec-status` で整合を確認する
+- ユーザーの指示に正確に従い、その範囲内では自律的に動く。必要なコンテキストを集め、依頼された作業をこの実行の中で最後までやり遂げる。質問するのは、欠かせない情報が足りないときか、指示が致命的にあいまいなときだけにする。
 
-## Steering Configuration
-- For spec and implementation work, load the core steering files below from `.kiro/steering/`. Reuse current context rather than rereading unchanged files.
-- Load additional steering only when required by project rules or relevant to the task.
-- Default files: `product.md`, `tech.md`, `structure.md`
-- Custom files are supported (managed via `/kiro-steering-custom`)
+## Steering の設定
+- spec と実装の作業では、`.kiro/steering/` から下記の基本 steering ファイルを読み込む。変更のないファイルは読み直さず、今のコンテキストにあるものを使う。
+- 追加の steering は、プロジェクトのルールで必要なときかタスクに関係するときだけ読み込む。
+- 既定のファイル: `product.md`、`tech.md`、`structure.md`
+- カスタムファイルも使える（`/kiro-steering-custom` で管理する）
