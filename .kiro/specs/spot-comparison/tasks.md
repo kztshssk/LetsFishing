@@ -58,7 +58,7 @@
   - 完了状態: 天気コード 28 値と未知コード・欠損、16 方位の境界（11.25°、348.75°、360°）、各列挙値の表示名がすべて定義されていることが単体テストで確認できる
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 4.3, 8.3_
 
-- [ ] 3. 組み立て: 並行取得と表示データ
+- [x] 3. 組み立て: 並行取得と表示データ
 - [x] 3.1 (P) 複数釣り場の条件データを並行数の上限付きで取得する
   - 釣り場ごとに 1 回だけ、今日から 3 日後までの期間と釣り場の潮位観測地点コードで条件データを要求する。リトライはしない
   - 同時に要求する釣り場の数を設定値以下に抑え、結果は入力の釣り場の順序で返す
@@ -93,7 +93,7 @@
   - _Requirements: 3.6, 4.1, 6.3, 6.4_
 
 - [ ] 4. 画面とエンドポイント
-- [ ] 4.1 比較画面の枠と機能モジュールを実装する
+- [x] 4.1 比較画面の枠と機能モジュールを実装する
   - 比較画面の枠を返すエンドポイントを作り、参考値の注記、日付タブ・表示間隔・表示範囲の切り替え、読み込み中表示付きの一覧領域、詳細パネルを共通レイアウトを継承して描く。枠の描画では釣り場も条件データも読まない
   - 切り替えのリンクは JS なしでも遷移でき、htmx では一覧領域だけを取得して選択内容をページの URL に反映する
   - 比較機能の機能モジュール（ルーター、静的ファイル、ナビ項目「比較」、起動時に設定を検証するフック）を定義する。起動フックは共通基盤の型どおりアプリを受け取る（終了フックは持たない）。時計の既定は共通基盤の日本時間の現在時刻とし、テストで時計・設定・条件データサービス（依存の差し替え）を差し替えられるようにする
@@ -176,3 +176,4 @@
 - 3.2: view_models の型とフィールド名は design の ViewModels 節と一致している。`build_spot_row(spot, conditions, query, columns, cfg)` は、`is_best=False` と `notices=()` を仮の値として返す。3.3 で警告と最高スコアの強調を反映し、その結果が build_spot_row または build_grid の出力に出ることをテストする。`TideSummaryView.status_label` は available=False のとき「データなし」を返す（テンプレート 4.3 で使う）
 - 3.3: `row_notices(conditions)` は公開関数で、3.4 の詳細表示でも使える。`build_grid(parsed, today, results, hidden_spot_count, cfg, now)` と `build_failed_row(spot, message)` と `merge_attributions` を追加した。気象庁潮位の fetched_at が None のときは、stale の通知に「取得時刻不明」と出す
 - 3.4: `build_detail(spot, conditions, at, cfg)` の `conditions` は 17 行（design の列挙に潮回り・日の出・日の入りを加えた）。潮汐データがなければ潮位・潮の動きは「データなし」、値の欠損は「—」。`fetched_at_label` は気象・波のうち欠損でないソースだけを示す。router（4.4）は `at` を選択日の `hour` 時（JST aware）で渡す。月日と曜日の表記は query の公開関数 `date_label_ja`（日付タブと共通）を使う
+- 4.1: 枠は `app/comparison/router.py`（`get_clock` の既定は `now_jst`、`build_controls` で切り替えリンクを組み立てる）、機能は `app/comparison/feature.py` の `COMPARISON_FEATURE`。`partials/controls.html` は `oob` が真なら `hx-swap-oob="true"` を付けるので、4.2 でそのまま再利用する。設計の不足: 枠は正規化済みクエリで一覧を読むため、2.9 の通知は grid.html では最初の表示に出ない。枠の `#comparison-query-notice` に出しているので、4.2 では一覧の応答でこれを帯域外更新で差し替え（有効な指定なら空にする）、HTTP テストで確かめること。comparison.js の script タグは 4.5 で `page.html` に足す。テスト用フィクスチャ `comparison_app` / `comparison_client` / `clear_comparison_config_cache` が conftest にある

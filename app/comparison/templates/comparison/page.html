@@ -1,0 +1,33 @@
+{#- 比較画面の枠。釣り場・条件データを読まずに描き、一覧は /compare/grid を htmx で遅延読み込みする（11.1）。
+    コンテキスト: controls（ControlsView）、grid_url（正規化済みクエリ付きの一覧の URL）、
+    invalid_query_message（URL の指定が無効だったときの通知、なければ None、2.9） -#}
+{% extends "base.html" %}
+{% block title %}釣り場の比較 | {{ layout.app_name }}{% endblock %}
+{% block head_extra %}
+  <link rel="stylesheet" href="/static/comparison/comparison.css">
+{%- endblock %}
+{% block content %}
+<h1>釣り場の比較</h1>
+
+<p class="comparison-reference-note" role="note">スコアは条件から機械的に算出した参考値です。根拠を確認し、最終判断はご自身で行ってください</p>
+
+{% with oob = false %}{% include "comparison/partials/controls.html" %}{% endwith %}
+
+<div id="comparison-query-notice" class="comparison-query-notice" role="status">
+  {%- if invalid_query_message %}<p>{{ invalid_query_message }}</p>{% endif -%}
+</div>
+
+<p id="comparison-loading" class="comparison-loading htmx-indicator" role="status">一覧を読み込んでいます…</p>
+
+<div id="comparison-grid" class="comparison-grid"
+     hx-get="{{ grid_url }}"
+     hx-trigger="load"
+     hx-indicator="#comparison-loading"
+     aria-live="polite">
+  <p class="comparison-grid-placeholder">一覧を読み込んでいます…</p>
+</div>
+
+<section id="comparison-detail" class="comparison-detail" aria-label="セルの詳細" aria-live="polite">
+  <p class="comparison-detail-placeholder">一覧のセルを選ぶと、その時刻の条件値とスコアの内訳をここに表示します。</p>
+</section>
+{% endblock %}

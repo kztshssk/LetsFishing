@@ -1,0 +1,41 @@
+{#- 切り替え UI（日付タブ・表示間隔・表示範囲）。枠（page.html）と一覧の帯域外更新で共用する。
+    コンテキスト: controls（ControlsView）、oob（真なら hx-swap-oob で差し替える）
+    各リンクは JS なしでも /compare?... へ遷移でき、htmx では一覧領域だけを取得して URL を更新する（2.7, 2.8） -#}
+{%- macro control_link(link) -%}
+<a href="{{ link.page_url }}"
+   hx-get="{{ link.grid_url }}"
+   hx-target="#comparison-grid"
+   hx-push-url="{{ link.page_url }}"
+   hx-indicator="#comparison-loading"
+   {%- if link.selected %} class="is-selected" aria-current="true"{% endif %}>
+  {%- if link.sub_label %}<span class="control-sub">{{ link.sub_label }}</span>{% endif -%}
+  <span>{{ link.label }}</span>
+</a>
+{%- endmacro -%}
+<nav id="comparison-controls" class="comparison-controls" aria-label="表示の切り替え"
+     {%- if oob %} hx-swap-oob="true"{% endif %}>
+  <div class="control-group">
+    <span class="control-title">日付</span>
+    <ul class="control-tabs">
+      {%- for link in controls.dates %}
+      <li>{{ control_link(link) }}</li>
+      {%- endfor %}
+    </ul>
+  </div>
+  <div class="control-group">
+    <span class="control-title">表示間隔</span>
+    <ul class="control-tabs">
+      {%- for link in controls.steps %}
+      <li>{{ control_link(link) }}</li>
+      {%- endfor %}
+    </ul>
+  </div>
+  <div class="control-group">
+    <span class="control-title">表示範囲</span>
+    <ul class="control-tabs">
+      {%- for link in controls.ranges %}
+      <li>{{ control_link(link) }}</li>
+      {%- endfor %}
+    </ul>
+  </div>
+</nav>

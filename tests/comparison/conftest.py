@@ -11,6 +11,10 @@
 - 条件データサービスは ``fake_conditions``（``FakeConditionsProvider``）に差し替える。
   呼び出し回数・引数・同時実行数の最大値を記録する
 - HTTP テストの DB はルートの ``conftest.py`` の一時ファイル SQLite（``test_settings``）を使う
+- HTTP テストは ``comparison_client``（釣り場機能＋比較機能で組み立てたアプリの TestClient）を
+  使う。``get_clock`` / ``get_comparison_config`` / ``get_conditions_service`` は
+  ``fixed_clock`` / ``comparison_config`` / ``fake_conditions`` に差し替え済み。起動フックは
+  同梱の既定設定を読む（環境変数を外し、設定のキャッシュを前後で消す）
 - 外部 HTTP は ``block_network``（全テストで自動的に有効）で遮断する。比較機能は上流を
   フェイクに差し替えるため外部に出ないはずだが、既定の機能一覧でアプリを起動するテスト
   （条件データ機能の HTTP クライアントを含む）でも実ネットワークに出ないことを保証する
@@ -28,7 +32,19 @@ import anyio
 import anyio.lowlevel
 import pytest
 import respx
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from app.comparison.config import (
+    CONFIG_PATH_ENV,
+    DEFAULT_CONFIG_PATH,
+    ComparisonConfig,
+    get_comparison_config,
+    load_comparison_config,
+)
+from app.comparison.feature import COMPARISON_FEATURE
+from app.comparison.router import get_clock
+from app.conditions.dependencies import get_conditions_service
 from app.conditions.models import (
     SCHEMA_VERSION,
     Attribution,
@@ -50,8 +66,11 @@ from app.conditions.models import (
     TideSource,
     TideStationRef,
 )
+from app.core.app_factory import create_app
+from app.core.config import Settings
 from app.core.layout import REQUIRED_ATTRIBUTIONS
 from app.core.time import JST
+from app.spots.feature import SPOTS_FEATURE
 from app.spots.models import SpotDTO, SpotType
 
 # 固定時計の既定時刻（Asia/Tokyo）
@@ -492,6 +511,50 @@ class FakeConditionsProvider:
 def fake_conditions(fixed_clock: FixedClock) -> FakeConditionsProvider:
     """共有の固定時計を使うフェイクの条件データサービス。"""
     return FakeConditionsProvider(clock=fixed_clock)
+
+
+# --- 設定と HTTP テスト用のアプリ -----------------------------------------------
+
+
+@pytest.fixture
+def comparison_config() -> ComparisonConfig:
+    """同梱の既定設定（``get_comparison_config`` の差し替えに使う）。"""
+    return load_comparison_config(DEFAULT_CONFIG_PATH)
+
+
+@pytest.fixture
+def clear_comparison_config_cache(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """環境変数の設定パスを外し、設定のキャッシュを前後で消す（テスト間で設定を持ち越さない）。"""
+    monkeypatch.delenv(CONFIG_PATH_ENV, raising=False)
+    get_comparison_config.cache_clear()
+    yield
+    get_comparison_config.cache_clear()
+
+
+@pytest.fixture
+def comparison_app(
+    test_settings: Settings,
+    fixed_clock: FixedClock,
+    comparison_config: ComparisonConfig,
+    fake_conditions: FakeConditionsProvider,
+    clear_comparison_config_cache: None,
+) -> Iterator[FastAPI]:
+    """釣り場機能＋比較機能のアプリ。時計・設定・条件データサービスを差し替える。"""
+    app = create_app(test_settings, [SPOTS_FEATURE, COMPARISON_FEATURE])
+    app.dependency_overrides[get_clock] = lambda: fixed_clock
+    app.dependency_overrides[get_comparison_config] = lambda: comparison_config
+    app.dependency_overrides[get_conditions_service] = lambda: fake_conditions
+    try:
+        yield app
+    finally:
+        app.state.engine.dispose()
+
+
+@pytest.fixture
+def comparison_client(comparison_app: FastAPI) -> Iterator[TestClient]:
+    """lifespan（起動フックを含む）を実行する TestClient。"""
+    with TestClient(comparison_app) as test_client:
+        yield test_client
 
 
 # --- ネットワーク遮断 -----------------------------------------------------------
