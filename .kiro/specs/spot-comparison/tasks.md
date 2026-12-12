@@ -149,7 +149,7 @@
   - _Depends: 5.1_
   - _Requirements: 1.6, 4.4, 4.5_
 
-- [ ] 6.2 (P) 比較の主要な流れを通しで検証する
+- [x] 6.2 (P) 比較の主要な流れを通しで検証する
   - 釣り場を登録して比較対象にし、比較画面の枠 → 一覧 → 日付の切り替え → セル詳細の順に要求して、各応答の内容がつながることを確かめる
   - 比較画面の一連の操作の前後で釣り場一覧の内容が変わらないこと、比較画面のルートが GET だけであることを確かめる
   - 日付・表示間隔・表示範囲を切り替えても、1 回の一覧表示につき釣り場ごとの要求が 1 回で、期間が常に今日から 3 日後までであることを確かめる
@@ -182,3 +182,4 @@
 - 4.4: `GET /compare/detail` は router.py の `detail()`。「—」にするマクロは `partials/_macros.html` に移した。条件データの取得に失敗したときは 200 で `FETCH_FAILED_MESSAGE` を返す。spot_id が整数でなければ 404、釣り場の読み取り失敗は 500 の部分 HTML。合計式の「項目の点の合計」はテンプレートの `sum(attribute="points")` で出している（任意の改善: DetailView に整形済みの値を持たせる）。4.5 への引き継ぎ（必須）: htmx 2 は既定で 4xx/5xx を swap しないので、`#comparison-detail` を対象とする 404/422/500 の部分 HTML を差し込む設定（`htmx:beforeSwap` で `shouldSwap=true` など）を行うか、行わないと決めて記録すること
 - 4.5: `static/comparison.js`（spot_map.js と同じ形。Node のテストは `tests/comparison/comparison.test.js`）。一覧の失敗時は、500 の応答を swap せず（OOB も適用しない）、ブラウザ側でエラー表示を作る。再読み込みボタンは失敗した要求の `pathInfo.finalRequestPath` で再発行する。決定: 詳細パネルへの 404/422/500 は `htmx:beforeSwap` で `shouldSwap=true`・`isError=false` にして差し込む（それ以外のステータスは既定どおり）。イベントの項目名は htmx 2.0.4 の実ソースで確認済み。任意の改善案（未対応）: 選択中の印は beforeRequest で付けるため、詳細の要求が失敗しても残る。`aria-pressed` は一度選んだボタンにしか付かない（spot_row.html で初期値 false を付けると一貫する）
 - 5.1: `app/main.py` の `DEFAULT_FEATURES` は spots → conditions → comparison の順。結合テスト `tests/comparison/test_integration.py` は `create_app(settings, DEFAULT_FEATURES)` でアプリを作り、`get_clock` と `get_conditions_service` だけを差し替える（設定は環境変数 `CONFIG_PATH_ENV` から読み、アプリを作るたびに `cache_clear()`）。6.2 の通しテストはこの形を流用できる
+- 6.2: 通しテストは `tests/comparison/test_flow.py`。FastAPI 0.165 の `app.routes` は取り込んだルーターを `_IncludedRouter` のまま持ち展開しないので、経路の検査は機能のルーター・OpenAPI・405 の確認で行う。HTML は正規表現で読むため、テンプレートのクラス名（comparison-controls / comparison-row / comparison-cell / comparison-score / comparison-detail-* など）を変えるとこのテストも直す必要がある
