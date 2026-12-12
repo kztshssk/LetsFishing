@@ -8,11 +8,11 @@
 
 ## Desired Outcome
 - PCのブラウザで、地図をクリックして釣り場を登録・編集・削除できる
-- 登録内容は SQLite に保存され、仲間も同じサーバーで同じ一覧を見られる
+- 登録内容はサーバーに保存され、仲間も同じサーバーで同じ一覧を見られる
 - 他の spec が、釣り場の一覧と各属性を取得できる
 
 ## Approach
-FastAPI + SQLite（SQLAlchemy または sqlmodel）。画面は Jinja2 + htmx。地図は Leaflet + OpenStreetMap タイル。
+技術スタックは未定（roadmap の Approach Decision で決める）。地図は OpenStreetMap タイルを使う。
 
 ## Scope
 - **In**:
@@ -22,7 +22,7 @@ FastAPI + SQLite（SQLAlchemy または sqlmodel）。画面は Jinja2 + htmx。
   - 比較対象にするかどうかのフラグ
   - 一覧画面と地図表示
   - 釣り場データを他 spec に渡すサービス層のインターフェース
-  - プロジェクトの土台（FastAPI アプリ骨格、DB 初期化、共通レイアウト、出典表示フッター）
+  - プロジェクトの土台（アプリ骨格、DB 初期化、共通レイアウト、出典表示フッター）
 - **Out**: 釣り場の自動列挙、写真、釣果記録、ユーザーごとの権限
 
 ## Boundary Candidates

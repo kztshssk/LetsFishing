@@ -1,22 +1,6 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-build/
-dist/
-
-# 仮想環境（uv）
-.venv/
-
-# ツールのキャッシュ
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-.coverage
-htmlcov/
-
-# 実行時データ（SQLite ファイルなど）。リポジトリ直下だけを無視する（app/conditions/data/ の同梱マスタは管理対象）
+# 実行時データ・成果物（言語選定前のため最小限。スタック確定後に追記する）
 /data/
+/dist/
 
 # ローカル環境ファイル
 .env

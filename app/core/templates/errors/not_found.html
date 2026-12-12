@@ -1,9 +1,0 @@
-{#- 404 画面。message を渡すと文言を差し替える（例: 「釣り場が見つかりません」） -#}
-{% extends "base.html" %}
-{% block title %}{{ message | default("ページが見つかりません") }} | {{ layout.app_name }}{% endblock %}
-{% block content %}
-<section class="not-found">
-  <h1>{{ message | default("ページが見つかりません") }}</h1>
-  <p><a href="/">トップへ戻る</a></p>
-</section>
-{% endblock %}
