@@ -1,0 +1,79 @@
+# 技術スタック
+
+> 新規プロジェクト（2026-12-12 時点でコードなし）。以下は roadmap の採用方針に基づく方針。実装が始まったら `/kiro-steering` で実態と同期する。
+
+## アーキテクチャ
+
+サーバー側で描画するモノリシックな Web アプリを、AWS 上のコンテナで動かす。
+
+- Spring Boot が HTML（Thymeleaf）と、htmx で差し替える部分 HTML を返す。SPA にはしない
+- 外部データはすべてサーバー側で取得し、PostgreSQL にキャッシュする。気象庁の潮位表は CORS に対応していないため、ブラウザから直接取得しない
+- 機能は「釣り場データ」「外部条件データ」「判断支援」の3領域に分ける。領域間は、各領域が公開するサービスのインターフェースだけで連携する
+- 実行環境は ECS on Fargate（ALB の背後）、DB は RDS for PostgreSQL。アプリはステートレスにし、状態は DB にだけ持つ
+
+## 主要技術
+
+- **言語**: Java 25（LTS）
+- **フレームワーク**: Spring Boot 4.x（Spring MVC、サーブレットスタック）
+- **画面**: Thymeleaf + htmx。地図は Leaflet + OpenStreetMap タイル
+- **データベース**: PostgreSQL（本番は Amazon RDS、ローカルは Docker）
+- **ビルド**: Gradle（Kotlin DSL、Gradle Wrapper を同梱する）
+
+## 主なライブラリ
+
+- **Spring Data JPA**: 永続化。エンティティは各領域の内側に閉じる
+- **Flyway**: スキーマのマイグレーション。スキーマは SQL で管理し、JPA の自動生成（`ddl-auto`）は使わない
+- **Spring の `RestClient`**: 外部 API（Open-Meteo、気象庁）の取得。テストではモックに差し替える
+- **Spring Modulith**: 3領域の境界と依存の向きをテストで検証する
+- **Bean Validation**: フォーム入力と設定値の検証
+- **java.time**: 日時はすべて `ZoneId.of("Asia/Tokyo")` を基準に扱う。日の出・日の入りの計算ライブラリは marine-conditions の design で選ぶ
+
+## 開発の基準
+
+### 型と null の扱い
+- 領域の境界で受け渡すデータは `record` で表す。ORM のエンティティを領域の外へ渡さない
+- 単位はフィールド名か型で明示する（例: `windSpeedMs`、`tideCm`、`directionDeg`）
+- 欠損値は `null`（ボックス型）で表し、JSpecify の `@Nullable` で明示する。0 や番兵値（9999 など）を上位に漏らさない
+- 区分値（釣り場の種別など）は `enum` にする
+
+### コード品質
+- Spotless でフォーマットを統一する（ルールは spot-registry の design で決める）
+- スコア計算、潮回りの算出、固定長のパースなどのドメインロジックは、Spring に依存しない純粋なクラス・メソッドにし、I/O から分ける
+
+### テスト
+- JUnit 5 + AssertJ を使う
+- DB を使うテストは Testcontainers の PostgreSQL で行う。H2 などの代替 DB は使わない
+- 外部 API は必ずモックし、テストからネットワークに出ない
+- 気象庁潮位表の固定長パースや潮回りの算出は、実データの断片をフィクスチャにして検証する
+
+## 開発環境
+
+### 必要なツール
+- JDK 25
+- Docker（ローカルの PostgreSQL と Testcontainers に使う）
+
+### よく使うコマンド
+```bash
+# 開発サーバー:   ./gradlew bootRun
+# テスト:         ./gradlew test
+# フォーマット確認: ./gradlew spotlessCheck
+# ビルド:         ./gradlew build
+```
+
+## 主な技術判断
+
+- **Java + Spring Boot を選んだ理由**: roadmap の採用方針を参照。サーバー描画にすることで、画面も Java の中で完結させる
+- **RDS for PostgreSQL を選んだ理由**: 少人数での常時稼働では Aurora Serverless v2 より安い。拡張が必要になれば Aurora に移行する
+- **DB 接続の設定**: RDS の資格情報はコードや設定ファイルに書かず、実行環境（Secrets Manager など）から注入する。インフラの詳細は deployment の steering で決める
+- **キャッシュ方針**: 外部 API の負荷とレート制限（Open-Meteo は約10,000回/日、600回/分）を避けるため、予報は 1〜3 時間、潮位表は年単位で DB にキャッシュする。ECS のタスクが複数になってもキャッシュを共有できるよう、アプリのメモリには持たない
+- **データソースを混ぜない**: 潮位の主ソースは気象庁（潮位表基準面、cm）。Open-Meteo の `sea_level_height_msl` は基準面が異なるので、フォールバックとしてだけ使い、同じグラフには混ぜない
+- **データの出どころを保持する**: Open-Meteo Marine が実際に返した格子点の座標と、釣り場からの距離を保持する。値は「沖合の状況」として扱う
+- **出典表示は必須**: 以下を共通フッターなどで常に表示する
+  - Open-Meteo（CC BY 4.0）
+  - 気象庁（政府標準利用規約 2.0。「出典：気象庁ホームページ（潮位表）を加工して作成」）
+  - © OpenStreetMap contributors
+- **OSM タイル**: 通常の閲覧にだけ使う。一括の先読みやオフライン用の保存はしない
+- **認証なし**: 信頼できる少人数での利用を前提とする
+
+---
+_依存ライブラリを網羅せず、開発パターンに影響する判断だけを記す_
