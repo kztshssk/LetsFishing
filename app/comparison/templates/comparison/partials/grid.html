@@ -1,7 +1,8 @@
 {#- 一覧の部分 HTML（/compare/grid）。#comparison-grid の中身として差し込まれる。
     コンテキスト: grid（GridView、読み取り失敗時は None）、controls（ControlsView）、
     invalid_query_message（指定が無効だったときの通知、なければ None、2.9）、
-    date_label（選択日の表示 "12/10（木）"）、error_message（釣り場の読み取り失敗時の文言、500）
+    date_label（選択日の表示 "12/10（木）"）、error_message（釣り場の読み取り失敗時の文言、500）、
+    detail_path（セル詳細の部分 HTML のパス。行のセルのボタンが使う）
     切り替え UI（2.7）と無効指定の通知（2.9）は枠の要素を帯域外更新（hx-swap-oob）で差し替える。
     通知は有効な指定なら空にし、前の表示の通知を残さない -#}
 {% with oob = true %}{% include "comparison/partials/controls.html" %}{% endwith %}

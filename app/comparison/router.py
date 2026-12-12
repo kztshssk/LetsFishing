@@ -58,6 +58,8 @@ Clock = Callable[[], datetime]
 
 PAGE_PATH: Final[str] = "/compare"
 GRID_PATH: Final[str] = "/compare/grid"
+# セル詳細の部分 HTML（エンドポイントはタスク 4.4）。一覧のセルのボタンが hx-get で要求する（3.6）
+DETAIL_PATH: Final[str] = "/compare/detail"
 
 # 枠の URL の指定が無効だったことを一覧の要求に伝える引数（``notice=invalid``）。
 # 枠は正規化済みクエリで一覧を読むため、一覧側では無効だったことがわからない。枠はこの引数を
@@ -212,6 +214,7 @@ async def grid(
         "date_label": date_label_ja(parsed.query.date),
         "grid": None,
         "error_message": None,
+        "detail_path": DETAIL_PATH,
     }
 
     try:

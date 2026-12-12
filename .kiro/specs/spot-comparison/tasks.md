@@ -109,7 +109,7 @@
   - _Depends: 3.3, 4.1_
   - _Requirements: 1.1, 1.3, 1.4, 2.3, 2.4, 2.5, 2.7, 2.9, 4.5, 10.1, 11.3_
 
-- [ ] 4.3 釣り場の行とセルの表示、比較画面のスタイルを実装する
+- [x] 4.3 釣り場の行とセルの表示、比較画面のスタイルを実装する
   - 各行の先頭に名前・種別・日の出入り・潮回り・満干（推定印）・潮位のソースと基準面・代替理由・警告を描き、取得に失敗した行は失敗メッセージだけを描く
   - 各セルにスコアの数値と帯の色・一部欠損の印・算出不可の表示・主な加点と減点・風速と風向と風向関係・天気・降水・波高・潮の動きを描き、行内の最高スコアを強調する。欠損値は「—」で表示する
   - 潮位のグラフは描かない。セルは詳細パネルを開くボタンにする
@@ -178,3 +178,4 @@
 - 3.4: `build_detail(spot, conditions, at, cfg)` の `conditions` は 17 行（design の列挙に潮回り・日の出・日の入りを加えた）。潮汐データがなければ潮位・潮の動きは「データなし」、値の欠損は「—」。`fetched_at_label` は気象・波のうち欠損でないソースだけを示す。router（4.4）は `at` を選択日の `hour` 時（JST aware）で渡す。月日と曜日の表記は query の公開関数 `date_label_ja`（日付タブと共通）を使う
 - 4.1: 枠は `app/comparison/router.py`（`get_clock` の既定は `now_jst`、`build_controls` で切り替えリンクを組み立てる）、機能は `app/comparison/feature.py` の `COMPARISON_FEATURE`。`partials/controls.html` は `oob` が真なら `hx-swap-oob="true"` を付けるので、4.2 でそのまま再利用する。設計の不足: 枠は正規化済みクエリで一覧を読むため、2.9 の通知は grid.html では最初の表示に出ない。枠の `#comparison-query-notice` に出しているので、4.2 では一覧の応答でこれを帯域外更新で差し替え（有効な指定なら空にする）、HTTP テストで確かめること。comparison.js の script タグは 4.5 で `page.html` に足す。テスト用フィクスチャ `comparison_app` / `comparison_client` / `clear_comparison_config_cache` が conftest にある
 - 4.2: `GET /compare/grid` は router.py の `grid()`。行は `partials/spot_row.html`（最小の実装。4.3 で中身を作る）。設計からの逸脱: 枠の指定が無効なときだけ、page.html の `#comparison-grid` に `hx-vals='{"notice": "invalid"}'` と `hx-disinherit="hx-vals"` を付け、grid は `notice=invalid`（`NOTICE_PARAM`）を受けると通知を出し続ける。API Contract にない表示専用の引数で、切り替えリンクには付かない。4.5 の再読み込みボタンは `#comparison-grid` を再トリガーせず、最後に失敗した要求の URL（`htmx:responseError` / `htmx:sendError` の `detail.pathInfo` など）で再発行すること（再トリガーすると初期の URL と notice=invalid で要求してしまう）。500 の部分 HTML にも OOB 要素が含まれるため、4.5 でエラー応答を swap する設定にするなら OOB も適用される点に注意
+- 4.3: 行とセルは `partials/spot_row.html`。帯（`score-{band}`）と `is-best` はセルのボタン `.comparison-cell-button` に付け、`<td class="comparison-cell">` のクラスは変えない（4.5 の選択中は `.comparison-cell.is-selected` で td に付ける）。詳細の URL は router.py の `DETAIL_PATH`（4.4 はこれでルートを登録する）。一覧には潮位の cm を出さない（詳細だけに基準面と併記）。「—」にするマクロ `value_or_dash` / `text_or_dash` は spot_row.html の中にあるので、4.4 の detail.html でも使うなら共通の partial に移す。レビューでの任意の改善案（未対応）: 失敗行の td と notices の ul に付けた role が本来の役割を上書きしている、算出不可のセルで「一部欠損」も出て冗長

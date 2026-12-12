@@ -30,6 +30,7 @@ from app.comparison.feature import (
 )
 from app.comparison.fetcher import FETCH_FAILED_MESSAGE
 from app.comparison.router import get_clock, router
+from app.conditions.models import SourceKind
 from app.core.app_factory import create_app
 from app.core.config import Settings
 from app.core.db import session_scope
@@ -601,3 +602,341 @@ def test_grid_ignores_sort_requests(comparison_app: FastAPI, comparison_client: 
     _add_spot(comparison_app, "A堤防")
     html = comparison_client.get(f"{GRID_URL}?sort=tide&order=desc").text
     assert _row_names(html) == ["A堤防", "B港"]
+
+
+# --- 行とセル（4.3） ---------------------------------------------------------------
+# 既定の一覧は翌日（2026-12-10、潮回りは中潮）、3 時間ごと・日中（4,7,10,13,16,19 時）。
+
+DETAIL_TARGET = "#comparison-detail"
+
+
+def _row(html: str, spot: SpotDTO) -> str:
+    match = re.search(
+        rf'<tr class="comparison-row[^"]*" data-spot-id="{spot.id}">.*?</tr>', html, re.S
+    )
+    assert match is not None
+    return match.group(0)
+
+
+def _row_header(row: str) -> str:
+    match = re.search(r'<th scope="row".*?</th>', row, re.S)
+    assert match is not None
+    return match.group(0)
+
+
+def _cells(row: str) -> list[str]:
+    return re.findall(r'<td class="comparison-cell[^"]*".*?</td>', row, re.S)
+
+
+def _cell_hour(cell: str) -> str:
+    match = re.search(r'data-hour="(\d+)"', cell)
+    assert match is not None
+    return match.group(1)
+
+
+def _text(fragment: str) -> str:
+    return " ".join(re.sub(r"<[^>]+>", " ", fragment).split())
+
+
+def _grid_for(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+    **conditions_kwargs: Any,
+) -> tuple[SpotDTO, str]:
+    spot = _add_spot(comparison_app, "A堤防")
+    fake_conditions.set_result(spot, make_conditions(**conditions_kwargs))
+    response = comparison_client.get(GRID_URL)
+    assert response.status_code == 200
+    return spot, response.text
+
+
+def test_row_header_shows_day_summary_and_jma_tide(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+) -> None:
+    """名前・種別・日の出入り・潮回り・満干の時刻・潮位のソースと基準面（1.2, 3.5, 4.1, 4.2）。"""
+    spot, html = _grid_for(comparison_app, comparison_client, fake_conditions, make_conditions)
+    row = _row(html, spot)
+    header = _text(_row_header(row))
+
+    assert "A堤防" in header
+    assert "堤防" in header
+    assert "日の出 06:45" in header
+    assert "日の入り 16:30" in header
+    assert "中潮" in header
+    assert "満潮 06:20 18:20" in header
+    assert "干潮 00:20 12:20" in header
+    assert "気象庁潮位表" in header
+    assert "潮位表基準面" in header
+    assert "東京（TK、自動選択 8.4 km）" in header
+    assert "推定" not in header
+    assert "代替" not in header
+    assert "data-notice" not in row
+    # 潮位の値（cm）は一覧に出さない（詳細で基準面と併記する）
+    assert "cm" not in row
+
+
+def test_row_header_shows_fallback_tide_with_reason_and_estimated_marks(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+) -> None:
+    """代替潮位は代替値であること・理由・基準面と、満干の推定印を示す（4.1, 4.3）。"""
+    spot, html = _grid_for(
+        comparison_app, comparison_client, fake_conditions, make_conditions, tide="fallback"
+    )
+    row = _row(html, spot)
+    header = _text(_row_header(row))
+
+    assert "代替値（Open-Meteo 海面高度）" in header
+    assert "平均海面" in header
+    assert "代替の理由: 近くに潮位表の観測地点がありません" in header
+    assert "満潮 06:00 推定 18:00 推定" in header
+    assert "干潮 00:00 推定 12:00 推定" in header
+    assert 'data-notice="tide_fallback"' in row
+    assert "潮位は代替値（平均海面基準）: 近くに潮位表の観測地点がありません" in header
+
+
+def test_row_without_tide_data_shows_no_data(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+) -> None:
+    """潮汐データがなければ潮位・満干を「データなし」と表示する（4.6）。"""
+    spot, html = _grid_for(
+        comparison_app, comparison_client, fake_conditions, make_conditions, tide="none"
+    )
+    row = _row(html, spot)
+    header = _text(_row_header(row))
+
+    assert "潮位・満干 データなし" in header
+    assert "満潮" not in header
+    assert "気象庁潮位表" not in header
+    cells = _cells(row)
+    assert cells
+    for cell in cells:
+        assert "潮 データなし" in _text(cell)
+
+
+def test_row_shows_quality_notices_in_order(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+) -> None:
+    """遠方格子点・欠損ソース・古いデータの警告を行に出す（8.1, 8.3, 8.4）。"""
+    far = _add_spot(comparison_app, "A堤防")
+    missing = _add_spot(comparison_app, "B港")
+    fake_conditions.set_result(far, make_conditions(far_grid_km=8.3, stale=[SourceKind.FORECAST]))
+    fake_conditions.set_result(missing, make_conditions(missing=[SourceKind.MARINE]))
+
+    html = comparison_client.get(GRID_URL).text
+
+    far_row = _row(html, far)
+    assert re.findall(r'data-notice="(\w+)"', far_row) == ["far_grid", "stale"]
+    far_text = _text(far_row)
+    assert "波の値は約 8.3 km 沖合の予報地点のもの（沖合の状況）" in far_text
+    assert "古いデータを表示中（気象: 12/9 02:00 取得）" in far_text
+
+    missing_row = _row(html, missing)
+    assert re.findall(r'data-notice="(\w+)"', missing_row) == ["missing_source"]
+    assert "取得できなかったデータ: 波" in _text(missing_row)
+
+
+def test_cells_show_score_conditions_and_open_the_detail_panel(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+) -> None:
+    """セルにスコアの数値と帯・主な加点・条件値を描き、詳細パネルを開くボタンにする
+    （3.1, 3.2, 3.3, 6.2, 6.5）。潮位のグラフは描かない（4.4）。"""
+    spot, html = _grid_for(comparison_app, comparison_client, fake_conditions, make_conditions)
+    cells = _cells(_row(html, spot))
+
+    assert [_cell_hour(c) for c in cells] == ["4", "7", "10", "13", "16", "19"]
+    for cell in cells:
+        text = _text(cell)
+        score = re.search(
+            r'<span class="comparison-score score-(good|fair|poor)">(\d+)</span>', cell
+        )
+        assert score is not None  # 数値と帯の色クラス（6.5）
+        assert 0 <= int(score.group(2)) <= 100
+        assert "風 3.0 m/s" in text
+        assert "最大 5.0 m/s" in text
+        assert "北" in text
+        assert "追い風" in text
+        assert "天気 晴れ" in text
+        assert "降水 0.0 mm" in text
+        assert "波 0.6 m" in text
+        assert re.search(r"潮 (上げ|下げ|満潮付近|干潮付近)", text)
+        assert "一部欠損" not in text
+        assert "算出不可" not in text
+        assert re.search(r"\S+ \+\d+", text)  # 主な加点（6.2）
+        button = re.search(r"<button [^>]*>", cell)
+        assert button is not None
+        attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', button.group(0)))
+        assert attrs["type"] == "button"
+        assert attrs["hx-target"] == DETAIL_TARGET
+        assert attrs["hx-get"] == (
+            f"/compare/detail?spot_id={spot.id}&amp;date=2026-12-10&amp;hour={_cell_hour(cell)}"
+        )
+    assert "<svg" not in html
+    assert "<canvas" not in html
+
+
+def test_cells_show_top_minus_item(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+) -> None:
+    """減点が最も大きい項目の名前と点数を表示する（6.2）。"""
+    spot, html = _grid_for(
+        comparison_app,
+        comparison_client,
+        fake_conditions,
+        make_conditions,
+        hourly={"wave_height_m": 3.0},
+    )
+    for cell in _cells(_row(html, spot)):
+        assert re.search(r"波高 −\d+", _text(cell))
+
+
+def test_best_score_in_row_is_highlighted_once(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+) -> None:
+    """行内の最高スコアのセルだけを強調し、色だけでなく文字でも示す（6.6）。"""
+    best_at = datetime(2026, 12, 10, 13, tzinfo=JST)
+    spot, html = _grid_for(
+        comparison_app,
+        comparison_client,
+        fake_conditions,
+        make_conditions,
+        hourly={"wind_speed_ms": 9.0, "wave_height_m": 2.0},
+        hourly_overrides={best_at: {"wind_speed_ms": 1.0, "wave_height_m": 0.3}},
+    )
+    cells = _cells(_row(html, spot))
+    best = [c for c in cells if "is-best" in c]
+    assert len(best) == 1
+    assert _cell_hour(best[0]) == "13"
+    assert "最高" in _text(best[0])
+    assert sum("最高" in _text(c) for c in cells) == 1
+
+
+def test_cells_show_partial_missing_mark_and_dash_for_missing_values(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+) -> None:
+    """欠けた値は「—」で表示し 0 にしない。一部の採点項目がデータなしなら印を付ける（3.7, 7.2）。"""
+    spot, html = _grid_for(
+        comparison_app,
+        comparison_client,
+        fake_conditions,
+        make_conditions,
+        missing=[SourceKind.MARINE],
+    )
+    cells = _cells(_row(html, spot))
+    assert cells
+    for cell in cells:
+        text = _text(cell)
+        assert "波 —" in text
+        assert "波 0" not in text
+        assert "一部欠損" in text
+        assert re.search(r'class="comparison-score score-\w+">\d+<', cell)
+
+
+def test_cells_show_not_computable_when_wind_wave_and_rain_are_missing(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+) -> None:
+    """風速・波高・降水がすべて欠けたら「算出不可」と表示し、強調しない（7.3, 6.6）。"""
+    spot, html = _grid_for(
+        comparison_app,
+        comparison_client,
+        fake_conditions,
+        make_conditions,
+        missing=[SourceKind.FORECAST, SourceKind.MARINE],
+    )
+    cells = _cells(_row(html, spot))
+    assert cells
+    for cell in cells:
+        text = _text(cell)
+        assert "算出不可" in text
+        assert "score-none" in cell
+        assert "風 —" in text
+        assert "最大 —" in text
+        assert "降水 —" in text
+        assert "波 —" in text
+        assert "天気 —" in text
+        assert "is-best" not in cell
+
+
+def test_failed_row_shows_only_the_failure_message(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+) -> None:
+    """取得に失敗した行は失敗メッセージだけを描き、他の行は通常どおり（7.4）。"""
+    failing = _add_spot(comparison_app, "A堤防")
+    ok = _add_spot(comparison_app, "B港")
+    fake_conditions.set_result(failing, RuntimeError("boom"))
+    fake_conditions.set_result(ok, make_conditions(far_grid_km=8.3))
+
+    html = comparison_client.get(GRID_URL).text
+
+    failed_row = _row(html, failing)
+    assert FETCH_FAILED_MESSAGE in failed_row
+    assert _cells(failed_row) == []
+    assert "data-notice" not in failed_row
+    assert "日の出" not in failed_row
+    assert "<button" not in failed_row
+
+    ok_row = _row(html, ok)
+    assert len(_cells(ok_row)) == 6
+    assert "日の出 06:45" in _text(ok_row)
+    assert 'data-notice="far_grid"' in ok_row
+
+
+def test_spot_name_is_escaped_in_rows(
+    comparison_app: FastAPI, comparison_client: TestClient
+) -> None:
+    """釣り場名は自動エスケープされる（Security Considerations）。"""
+    _add_spot(comparison_app, "<b>堤防</b>")
+    html = comparison_client.get(GRID_URL).text
+    assert "&lt;b&gt;堤防&lt;/b&gt;" in html
+    assert "<b>堤防</b>" not in html
+
+
+def test_stylesheet_defines_list_band_notice_and_detail_styles(
+    comparison_client: TestClient,
+) -> None:
+    """一覧・スコア帯・警告・詳細パネルのスタイルを用意する（6.5）。"""
+    css = comparison_client.get("/static/comparison/comparison.css").text
+    for selector in (
+        ".comparison-table",
+        ".comparison-cell-button",
+        ".score-good",
+        ".score-fair",
+        ".score-poor",
+        ".score-none",
+        ".is-best",
+        ".comparison-notices",
+        ".comparison-row-failure",
+        ".comparison-detail",
+    ):
+        assert selector in css
