@@ -90,6 +90,21 @@
   background: #fdecea;
 }
 
+.comparison-grid-error p {
+  margin: 0;
+}
+
+/* 一覧の読み込み失敗時の再読み込みボタン（comparison.js が差し込む、11.4） */
+.comparison-reload-button {
+  margin-top: 0.5rem;
+  padding: 0.35rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
 .comparison-hidden-count {
   border-left-color: #b7791f;
   background: #fff8e6;
