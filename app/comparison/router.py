@@ -9,6 +9,11 @@
   スレッドで実行）、表示上限で切り、条件データを並行取得して一覧を描く。切り替え UI と
   無効指定の通知（``#comparison-query-notice``）は帯域外更新で同梱する（2.7, 2.9）。
   生成ごとに釣り場数・失敗数・所要時間をロガー ``app.comparison`` に INFO で記録する
+- ``GET /compare/detail``: セル詳細の部分 HTML（詳細パネル ``#comparison-detail`` に差し込む）。
+  ``spot_id``・``date``（今日〜3 日後）・``hour``（0〜23）を検証し、釣り場を読み（スレッドで
+  実行。比較対象でなくてもよい）、一覧と同じ窓で条件データを 1 回要求して詳細を描く（3.6）。
+  釣り場がなければ 404、日時が不正なら 422、釣り場の読み取りに失敗したら 500 の部分 HTML。
+  条件データの取得失敗は一覧の失敗行と同じ文言を詳細パネルに出す（7.4）
 - 依存はすべて差し替えられる: ``get_clock``（既定 ``app.core.time.now_jst``）、
   ``get_comparison_config``、``get_conditions_service``、``get_session``
   （``app.dependency_overrides``）
@@ -17,10 +22,12 @@
 """
 
 import logging
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
+from datetime import time as dt_time
 from typing import Annotated, Any, Final
 
 import anyio.to_thread
@@ -31,7 +38,7 @@ from sqlalchemy.orm import Session
 
 from app.comparison.config import ComparisonConfig, get_comparison_config
 from app.comparison.fetcher import ConditionsProvider, SpotFetchResult, fetch_conditions_for_spots
-from app.comparison.grid_builder import build_grid
+from app.comparison.grid_builder import build_detail, build_grid
 from app.comparison.query import (
     ComparisonQuery,
     DateOption,
@@ -47,7 +54,7 @@ from app.comparison.query import (
 from app.conditions.dependencies import get_conditions_service
 from app.core.db import get_session
 from app.core.templating import templates
-from app.core.time import now_jst
+from app.core.time import JST, now_jst
 from app.spots import service as spot_service
 
 logger = logging.getLogger("app.comparison")
@@ -58,7 +65,7 @@ Clock = Callable[[], datetime]
 
 PAGE_PATH: Final[str] = "/compare"
 GRID_PATH: Final[str] = "/compare/grid"
-# セル詳細の部分 HTML（エンドポイントはタスク 4.4）。一覧のセルのボタンが hx-get で要求する（3.6）
+# セル詳細の部分 HTML。一覧のセルのボタンが hx-get で要求する（3.6）
 DETAIL_PATH: Final[str] = "/compare/detail"
 
 # 枠の URL の指定が無効だったことを一覧の要求に伝える引数（``notice=invalid``）。
@@ -74,6 +81,15 @@ GRID_LOAD_FAILED_MESSAGE: Final[str] = "一覧を読み込めませんでした"
 INVALID_QUERY_MESSAGE: Final[str] = (
     "指定された日付（または表示設定）が無効だったため既定の表示にしています"
 )
+
+# セル詳細の部分 HTML（404 / 422 / 500）の文言
+DETAIL_NOT_FOUND_MESSAGE: Final[str] = "釣り場が見つかりません"
+DETAIL_INVALID_MESSAGE: Final[str] = "指定された日時は表示できません"
+DETAIL_LOAD_FAILED_MESSAGE: Final[str] = "詳細を読み込めませんでした"
+
+# 詳細の引数の形式（半角数字だけ。符号・空白・全角数字は不正）
+_DIGITS: Final[re.Pattern[str]] = re.compile(r"[0-9]{1,9}", re.ASCII)
+_MAX_HOUR: Final[int] = 23
 
 STEP_LABELS_JA: Final[Mapping[StepHours, str]] = {1: "1 時間ごと", 3: "3 時間ごと"}
 RANGE_LABELS_JA: Final[Mapping[RangeKey, str]] = {"all": "終日", "day": "日中"}
@@ -243,3 +259,69 @@ async def grid(
         (time.perf_counter() - started) * 1000,
     )
     return _grid_response(request, context)
+
+
+# --- セル詳細 ----------------------------------------------------------------------
+
+
+def _detail_response(
+    request: Request, context: dict[str, Any], status_code: int = 200
+) -> HTMLResponse:
+    full: dict[str, Any] = {"detail": None, "error_message": None, **context}
+    return templates.TemplateResponse(
+        request, "comparison/partials/detail.html", full, status_code=status_code
+    )
+
+
+def _parse_digits(raw: str | None) -> int | None:
+    if raw is None or _DIGITS.fullmatch(raw) is None:
+        return None
+    return int(raw)
+
+
+@router.get(DETAIL_PATH, response_class=HTMLResponse)
+async def detail(
+    request: Request,
+    session: SessionDep,
+    clock: ClockDep,
+    config: ConfigDep,
+    conditions: ConditionsDep,
+) -> HTMLResponse:
+    """セル詳細の部分 HTML（3.6, 4.1, 6.1, 6.3, 6.4）。
+
+    日付（今日〜3 日後）と時刻（0〜23）を検証 → 釣り場の取得（スレッドで実行）→ 一覧と
+    同じ窓で条件データを 1 回要求 → 詳細の組み立て → 描画。
+    """
+    params = request.query_params
+    today = today_in_jst(clock())
+    raw_date = params.get("date", "")
+    parsed = parse_comparison_query({"date": raw_date}, today)
+    hour = _parse_digits(params.get("hour"))
+    if "date" in parsed.invalid_fields or hour is None or hour > _MAX_HOUR:
+        return _detail_response(request, {"error_message": DETAIL_INVALID_MESSAGE}, status_code=422)
+
+    spot_id = _parse_digits(params.get("spot_id"))
+    if spot_id is None:
+        return _detail_response(
+            request, {"error_message": DETAIL_NOT_FOUND_MESSAGE}, status_code=404
+        )
+    try:
+        spot = await anyio.to_thread.run_sync(spot_service.get_spot, session, spot_id)
+    except SQLAlchemyError:
+        logger.exception("failed to read spot id=%s for detail", spot_id)
+        return _detail_response(
+            request, {"error_message": DETAIL_LOAD_FAILED_MESSAGE}, status_code=500
+        )
+    if spot is None:
+        return _detail_response(
+            request, {"error_message": DETAIL_NOT_FOUND_MESSAGE}, status_code=404
+        )
+
+    # 一覧と同じ窓（今日〜3 日後）で 1 回だけ要求する（キャッシュに命中させる）。失敗の扱いも
+    # 一覧の行と同じ（ConditionsQueryError と想定外の例外は失敗メッセージにする、7.4）
+    (result,) = await fetch_conditions_for_spots(conditions, [spot], today, 1)
+    if result.conditions is None:
+        return _detail_response(request, {"error_message": result.error_message})
+
+    at = datetime.combine(parsed.query.date, dt_time(hour), tzinfo=JST)
+    return _detail_response(request, {"detail": build_detail(spot, result.conditions, at, config)})

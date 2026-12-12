@@ -6,12 +6,7 @@
     ボタンにする（3.1, 3.2, 3.6, 6.2, 6.5, 6.6, 7.2, 7.3）。欠けた値は「—」（3.7）。
     潮位の値（cm）とグラフは一覧に描かない（4.4, 4.5。値は詳細で基準面と併記する）。
     表示用の値はすべて view model で組み立て済みで、ここでは計算しない -#}
-{%- macro value_or_dash(value, fmt="%.1f", unit="") -%}
-{%- if value is none %}—{% else %}{{ fmt | format(value) }}{% if unit %} {{ unit }}{% endif %}{% endif -%}
-{%- endmacro -%}
-{%- macro text_or_dash(text) -%}
-{%- if text is none %}—{% else %}{{ text }}{% endif -%}
-{%- endmacro -%}
+{%- from "comparison/partials/_macros.html" import value_or_dash, text_or_dash -%}
 {%- macro extremes(items) -%}
 {%- for extreme in items %}
 <span class="comparison-extreme">{{ extreme.time_label }}{% if extreme.estimated %}<span class="comparison-estimated">推定</span>{% endif %}</span>

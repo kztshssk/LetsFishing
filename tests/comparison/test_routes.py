@@ -4,6 +4,8 @@
 要件 1.5, 2.7, 2.8, 6.1, 11.1。
 4.2 の対象: 一覧の部分 HTML（GET /compare/grid）と一覧の外枠。要件 1.1, 1.3, 1.4, 2.3〜2.5,
 2.7, 2.9, 4.5, 10.1, 11.3。
+4.3 の対象: 釣り場の行とセルの表示、比較画面のスタイル。
+4.4 の対象: セル詳細の部分 HTML（GET /compare/detail）。要件 3.6, 4.1, 6.1, 6.3, 6.4。
 アプリは ``comparison_client``（釣り場機能＋比較機能、時計・設定・条件データサービスを
 差し替え済み）を使う。固定時計の今日は 2026-12-09（水）。
 """
@@ -12,7 +14,7 @@ import asyncio
 import logging
 import re
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
 
@@ -22,14 +24,21 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
-from app.comparison.config import CONFIG_PATH_ENV, ComparisonConfigError, get_comparison_config
+from app.comparison.config import (
+    CONFIG_PATH_ENV,
+    ComparisonConfig,
+    ComparisonConfigError,
+    get_comparison_config,
+)
 from app.comparison.feature import (
     COMPARISON_FEATURE,
     COMPARISON_STATIC_DIR,
     validate_config_on_startup,
 )
 from app.comparison.fetcher import FETCH_FAILED_MESSAGE
-from app.comparison.router import get_clock, router
+from app.comparison.grid_builder import build_detail
+from app.comparison.router import DETAIL_PATH, get_clock, router
+from app.comparison.view_models import DetailView
 from app.conditions.models import SourceKind
 from app.core.app_factory import create_app
 from app.core.config import Settings
@@ -940,3 +949,371 @@ def test_stylesheet_defines_list_band_notice_and_detail_styles(
         ".comparison-detail",
     ):
         assert selector in css
+
+
+# --- セル詳細（4.4） ---------------------------------------------------------------
+# 既定の条件データ: 2026-12-10（木）の 6 時は朝まずめ・満潮付近、潮回りは中潮。
+
+DETAIL_NOT_FOUND_MESSAGE = "釣り場が見つかりません"
+DETAIL_INVALID_MESSAGE = "指定された日時は表示できません"
+DETAIL_REFERENCE_NOTE = "スコアは条件から機械的に算出した参考値です"
+NOT_COMPUTABLE_REASON = "風速・波高・降水のデータがすべてないため、スコアを算出できません"
+ITEM_LABELS = ["風速", "風向き", "波高", "降水", "潮の動き", "潮回り", "まずめ"]
+
+
+def _detail_url(spot_id: object, day: str = "2026-12-10", hour: object = 6) -> str:
+    return f"{DETAIL_PATH}?spot_id={spot_id}&date={day}&hour={hour}"
+
+
+def _signed(points: int) -> str:
+    if points > 0:
+        return f"+{points}"
+    if points < 0:
+        return f"−{-points}"
+    return "0"
+
+
+def _item_rows(html: str) -> list[str]:
+    return re.findall(r'<tr class="comparison-detail-item[^"]*".*?</tr>', html, re.S)
+
+
+def _item_cells(row: str) -> list[str]:
+    return [_text(cell) for cell in re.findall(r"<t[dh][^>]*>.*?</t[dh]>", row, re.S)]
+
+
+def _condition_lines(html: str) -> dict[str, str]:
+    match = re.search(r'<dl class="comparison-detail-conditions">.*?</dl>', html, re.S)
+    assert match is not None
+    return {
+        _text(label): _text(value)
+        for label, value in re.findall(r"<dt>(.*?)</dt>\s*<dd>(.*?)</dd>", match.group(0), re.S)
+    }
+
+
+def _expected_detail(
+    spot: SpotDTO, conditions: Any, config: ComparisonConfig, day: date, hour: int
+) -> DetailView:
+    return build_detail(spot, conditions, datetime.combine(day, time(hour), tzinfo=JST), config)
+
+
+def _detail_for(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+    **conditions_kwargs: Any,
+) -> tuple[SpotDTO, Any, Any]:
+    spot = _add_spot(comparison_app, "A堤防")
+    conditions = make_conditions(**conditions_kwargs)
+    fake_conditions.set_result(spot, conditions)
+    response = comparison_client.get(_detail_url(spot.id))
+    return spot, conditions, response
+
+
+def test_detail_route_is_registered_on_the_detail_path() -> None:
+    paths = {route.path for route in router.routes if isinstance(route, APIRoute)}
+    assert DETAIL_PATH == "/compare/detail"
+    assert DETAIL_PATH in paths
+
+
+def test_detail_shows_breakdown_formula_and_conditions(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+    comparison_config: ComparisonConfig,
+) -> None:
+    """採点内訳 7 行と「基準点 ＋ 合計 ＝ raw_total」、全条件値（3.6, 6.3, 6.4）。"""
+    spot, conditions, response = _detail_for(
+        comparison_app, comparison_client, fake_conditions, make_conditions
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    html = response.text
+    assert "<html" not in html  # 詳細パネル用の部分 HTML
+    expected = _expected_detail(spot, conditions, comparison_config, date(2026, 12, 10), 6)
+    score = expected.score
+    assert score.score is not None and score.raw_total is not None
+    assert not score.clamped
+
+    text = _text(html)
+    assert "A堤防" in text
+    assert "堤防" in text
+    assert "12/10（木）06:00" in text
+    assert DETAIL_REFERENCE_NOTE in text  # 参考値の注記（6.1）
+    assert f'class="comparison-score score-{expected.band}">{score.score}<' in html
+
+    rows = _item_rows(html)
+    assert len(rows) == 7
+    assert [_item_cells(row)[0] for row in rows] == ITEM_LABELS
+    for row, item in zip(rows, score.items, strict=True):
+        assert f'data-item="{item.key.value}"' in row
+        assert _item_cells(row) == [
+            item.label_ja,
+            item.value_text if item.value_text is not None else "—",
+            _signed(item.points),
+            item.explanation,
+        ]
+    total = sum(item.points for item in score.items)
+    assert score.base_points + total == score.raw_total
+    formula = f"基準点 {score.base_points} ＋ 項目の点の合計 {_signed(total)} ＝ {score.raw_total}"
+    assert formula in text
+    assert "範囲に収め" not in text
+    assert "算出できません" not in text
+
+    lines = _condition_lines(html)
+    assert lines == {line.label: line.value_text for line in expected.conditions}
+    assert len(lines) == 17
+    assert lines["うねりの波高"] == "0.4 m"
+    assert lines["うねりの周期"] == "9.0 秒"
+    assert lines["波の周期"] == "6.0 秒"
+    # 潮位の値には基準面を併記する（4.1）
+    assert re.fullmatch(r"-?\d+ cm（潮位表基準面）", lines["潮位"])
+    assert expected.fetched_at_label is not None
+    assert expected.fetched_at_label in text
+
+
+def test_detail_requests_conditions_once_with_the_same_window(
+    comparison_app: FastAPI, comparison_client: TestClient, fake_conditions: Any
+) -> None:
+    """詳細は対象の 1 釣り場について一覧と同じ窓（今日〜3 日後）で 1 回だけ要求する（11.3）。"""
+    spot = _add_spot(comparison_app, "A堤防", tide_station_override="QS")
+    for day in ("2026-12-09", "2026-12-12"):
+        assert comparison_client.get(_detail_url(spot.id, day)).status_code == 200
+    calls = fake_conditions.calls_for(spot)
+    assert len(calls) == 2
+    for call in calls:
+        assert call.start_date.isoformat() == "2026-12-09"
+        assert call.end_date.isoformat() == "2026-12-12"
+        assert call.tide_station_code == "QS"
+
+
+def test_detail_shows_fallback_tide_with_mean_sea_level_datum(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+) -> None:
+    """代替潮位の値には平均海面の基準面を併記し、代替の警告を出す（4.1, 4.3）。"""
+    _, _, response = _detail_for(
+        comparison_app, comparison_client, fake_conditions, make_conditions, tide="fallback"
+    )
+    assert response.status_code == 200
+    html = response.text
+    assert re.fullmatch(r"-?\d+ cm（平均海面）", _condition_lines(html)["潮位"])
+    assert 'data-notice="tide_fallback"' in html
+
+
+def test_detail_without_tide_data_shows_no_data(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+) -> None:
+    """潮汐データがなければ潮位・潮の動きは「データなし」（4.6）。"""
+    _, _, response = _detail_for(
+        comparison_app, comparison_client, fake_conditions, make_conditions, tide="none"
+    )
+    lines = _condition_lines(response.text)
+    assert lines["潮位"] == "データなし"
+    assert lines["潮の動き"] == "データなし"
+
+
+def test_detail_shows_dash_for_missing_values_and_missing_items(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+) -> None:
+    """欠けた値は「—」、採点項目は 0 点「データなし」（3.7, 7.1）。"""
+    _, _, response = _detail_for(
+        comparison_app,
+        comparison_client,
+        fake_conditions,
+        make_conditions,
+        missing=[SourceKind.MARINE],
+    )
+    html = response.text
+    lines = _condition_lines(html)
+    for label in ("有義波高", "波の周期", "波向", "うねりの波高", "うねりの周期", "うねりの波向"):
+        assert lines[label] == "—"
+    wave_row = next(row for row in _item_rows(html) if 'data-item="wave"' in row)
+    assert _item_cells(wave_row) == ["波高", "—", "0", "データなし"]
+    assert 'data-notice="missing_source"' in html
+
+
+def test_detail_notes_when_the_total_is_clamped(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+    comparison_config: ComparisonConfig,
+) -> None:
+    """合計が 0〜100 の外なら範囲に収めたことを示す（6.4）。"""
+    config = comparison_config.model_copy(
+        update={"scoring": comparison_config.scoring.model_copy(update={"base_points": 100})}
+    )
+    comparison_app.dependency_overrides[get_comparison_config] = lambda: config
+    spot, conditions, response = _detail_for(
+        comparison_app, comparison_client, fake_conditions, make_conditions
+    )
+    expected = _expected_detail(spot, conditions, config, date(2026, 12, 10), 6)
+    assert expected.score.clamped
+    assert expected.score.raw_total is not None and expected.score.raw_total > 100
+
+    text = _text(response.text)
+    total = sum(item.points for item in expected.score.items)
+    assert f"基準点 100 ＋ 項目の点の合計 {_signed(total)} ＝ {expected.score.raw_total}" in text
+    assert "0〜100 の範囲に収めたため、スコアは 100 です" in text
+
+
+def test_detail_shows_reason_when_score_is_not_computable(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    make_conditions: Callable[..., Any],
+) -> None:
+    """風速・波高・降水がすべて欠けたら算出不可とその理由を示し、合計式は出さない（7.3）。"""
+    _, _, response = _detail_for(
+        comparison_app,
+        comparison_client,
+        fake_conditions,
+        make_conditions,
+        missing=[SourceKind.FORECAST, SourceKind.MARINE],
+    )
+    assert response.status_code == 200
+    html = response.text
+    text = _text(html)
+    assert "算出不可" in text
+    assert "score-none" in html
+    assert NOT_COMPUTABLE_REASON in text
+    assert "基準点" not in text
+    assert len(_item_rows(html)) == 7
+
+
+def test_detail_allows_spots_that_are_not_comparison_targets(
+    comparison_app: FastAPI, comparison_client: TestClient
+) -> None:
+    """比較対象フラグが外れた釣り場でも詳細は読める（API Contract）。"""
+    spot = _add_spot(comparison_app, "C浜", is_comparison_target=False)
+    response = comparison_client.get(_detail_url(spot.id))
+    assert response.status_code == 200
+    assert "C浜" in response.text
+
+
+@pytest.mark.parametrize("spot_id", ["999", "abc", "-1", ""])
+def test_detail_returns_404_partial_for_unknown_spot(
+    comparison_client: TestClient, fake_conditions: Any, spot_id: str
+) -> None:
+    response = comparison_client.get(_detail_url(spot_id))
+    assert response.status_code == 404
+    assert response.headers["content-type"].startswith("text/html")
+    assert DETAIL_NOT_FOUND_MESSAGE in response.text
+    assert "<html" not in response.text
+    assert fake_conditions.call_count == 0
+
+
+@pytest.mark.parametrize(
+    ("day", "hour"),
+    [
+        ("2026-12-10", "24"),
+        ("2026-12-10", "-1"),
+        ("2026-12-10", "abc"),
+        ("2026-12-10", ""),
+        ("2026-12-10", "６"),  # 全角の 6
+        ("2026-12-08", "6"),  # 昨日
+        ("2026-12-13", "6"),  # 4 日後
+        ("2026-13-01", "6"),
+        ("", "6"),
+    ],
+)
+def test_detail_returns_422_partial_for_invalid_date_or_hour(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    day: str,
+    hour: str,
+) -> None:
+    spot = _add_spot(comparison_app, "A堤防")
+    response = comparison_client.get(_detail_url(spot.id, day, hour))
+    assert response.status_code == 422
+    assert response.headers["content-type"].startswith("text/html")
+    assert DETAIL_INVALID_MESSAGE in response.text
+    assert "<html" not in response.text
+    assert fake_conditions.call_count == 0
+
+
+def test_detail_returns_422_partial_when_date_and_hour_are_absent(
+    comparison_client: TestClient,
+) -> None:
+    response = comparison_client.get(f"{DETAIL_PATH}?spot_id=1")
+    assert response.status_code == 422
+    assert DETAIL_INVALID_MESSAGE in response.text
+
+
+@pytest.mark.parametrize("hour", ["0", "23"])
+def test_detail_accepts_hour_bounds(
+    comparison_app: FastAPI, comparison_client: TestClient, hour: str
+) -> None:
+    spot = _add_spot(comparison_app, "A堤防")
+    response = comparison_client.get(_detail_url(spot.id, "2026-12-12", hour))
+    assert response.status_code == 200
+    assert f"12/12（土）{int(hour):02d}:00" in _text(response.text)
+
+
+def test_detail_shows_failure_message_when_conditions_fail(
+    comparison_app: FastAPI, comparison_client: TestClient, fake_conditions: Any
+) -> None:
+    """条件データの取得に失敗したら失敗メッセージを詳細パネルに出す（7.4）。"""
+    spot = _add_spot(comparison_app, "A堤防")
+    fake_conditions.set_result(spot, RuntimeError("boom"))
+    response = comparison_client.get(_detail_url(spot.id))
+    assert response.status_code == 200
+    assert FETCH_FAILED_MESSAGE in response.text
+    assert _item_rows(response.text) == []
+
+
+def test_detail_returns_500_partial_when_reading_the_spot_fails(
+    comparison_client: TestClient, fake_conditions: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: object, **kwargs: object) -> None:
+        raise OperationalError("SELECT spots", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(spot_service, "get_spot", broken)
+    response = comparison_client.get(_detail_url(1))
+    assert response.status_code == 500
+    assert "詳細を読み込めませんでした" in response.text
+    assert "<html" not in response.text
+    assert fake_conditions.call_count == 0
+
+
+def test_detail_reads_the_spot_in_a_worker_thread(
+    comparison_app: FastAPI, comparison_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """同期の釣り場の読み取りはイベントループ上で実行しない（スレッドに逃がす）。"""
+    spot = _add_spot(comparison_app, "A堤防")
+    original = spot_service.get_spot
+    on_event_loop: list[bool] = []
+
+    def spy(session: Any, spot_id: int) -> SpotDTO | None:
+        try:
+            asyncio.get_running_loop()
+            on_event_loop.append(True)
+        except RuntimeError:
+            on_event_loop.append(False)
+        return original(session, spot_id)
+
+    monkeypatch.setattr(spot_service, "get_spot", spy)
+    assert comparison_client.get(_detail_url(spot.id)).status_code == 200
+    assert on_event_loop == [False]
+
+
+def test_detail_escapes_the_spot_name(
+    comparison_app: FastAPI, comparison_client: TestClient
+) -> None:
+    """釣り場名は自動エスケープされる（Security Considerations）。"""
+    spot = _add_spot(comparison_app, "<b>堤防</b>")
+    html = comparison_client.get(_detail_url(spot.id)).text
+    assert "&lt;b&gt;堤防&lt;/b&gt;" in html
+    assert "<b>堤防</b>" not in html

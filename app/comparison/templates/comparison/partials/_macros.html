@@ -1,0 +1,8 @@
+{#- 比較画面のテンプレートで共通に使うマクロ。欠けた値は「—」で表示し、0 にしない（3.7）。
+    使い方: {% from "comparison/partials/_macros.html" import value_or_dash, text_or_dash %} -#}
+{%- macro value_or_dash(value, fmt="%.1f", unit="") -%}
+{%- if value is none %}—{% else %}{{ fmt | format(value) }}{% if unit %} {{ unit }}{% endif %}{% endif -%}
+{%- endmacro -%}
+{%- macro text_or_dash(text) -%}
+{%- if text is none %}—{% else %}{{ text }}{% endif -%}
+{%- endmacro -%}

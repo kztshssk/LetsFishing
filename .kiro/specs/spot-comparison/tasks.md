@@ -117,7 +117,7 @@
   - 完了状態: HTTP テストで、気象庁潮位と代替潮位と潮汐なしの行の表示、遠方格子点・欠損ソース・古いデータの警告、算出不可と一部欠損の印、最高スコアの強調、失敗行と他の行の共存、「—」表示を確認できる
   - _Requirements: 1.2, 3.1, 3.2, 3.5, 3.7, 4.1, 4.3, 4.4, 4.6, 6.2, 6.5, 6.6, 7.2, 7.3, 7.4, 8.1, 8.3, 8.4_
 
-- [ ] 4.4 セル詳細の部分 HTML のエンドポイントを実装する
+- [x] 4.4 セル詳細の部分 HTML のエンドポイントを実装する
   - 釣り場 ID・日付・時刻を検証し、釣り場を読み、同じ期間で条件データを 1 回要求して詳細を描く
   - 条件値の一覧、採点内訳の表（項目・値・点・説明）、基準点と合計の式、範囲に収めたときの注記、算出不可の理由、参考値の注記を描く
   - 釣り場がなければ 404、日付が範囲外または時刻が 0〜23 でなければ 422 の部分 HTML を返す
@@ -179,3 +179,4 @@
 - 4.1: 枠は `app/comparison/router.py`（`get_clock` の既定は `now_jst`、`build_controls` で切り替えリンクを組み立てる）、機能は `app/comparison/feature.py` の `COMPARISON_FEATURE`。`partials/controls.html` は `oob` が真なら `hx-swap-oob="true"` を付けるので、4.2 でそのまま再利用する。設計の不足: 枠は正規化済みクエリで一覧を読むため、2.9 の通知は grid.html では最初の表示に出ない。枠の `#comparison-query-notice` に出しているので、4.2 では一覧の応答でこれを帯域外更新で差し替え（有効な指定なら空にする）、HTTP テストで確かめること。comparison.js の script タグは 4.5 で `page.html` に足す。テスト用フィクスチャ `comparison_app` / `comparison_client` / `clear_comparison_config_cache` が conftest にある
 - 4.2: `GET /compare/grid` は router.py の `grid()`。行は `partials/spot_row.html`（最小の実装。4.3 で中身を作る）。設計からの逸脱: 枠の指定が無効なときだけ、page.html の `#comparison-grid` に `hx-vals='{"notice": "invalid"}'` と `hx-disinherit="hx-vals"` を付け、grid は `notice=invalid`（`NOTICE_PARAM`）を受けると通知を出し続ける。API Contract にない表示専用の引数で、切り替えリンクには付かない。4.5 の再読み込みボタンは `#comparison-grid` を再トリガーせず、最後に失敗した要求の URL（`htmx:responseError` / `htmx:sendError` の `detail.pathInfo` など）で再発行すること（再トリガーすると初期の URL と notice=invalid で要求してしまう）。500 の部分 HTML にも OOB 要素が含まれるため、4.5 でエラー応答を swap する設定にするなら OOB も適用される点に注意
 - 4.3: 行とセルは `partials/spot_row.html`。帯（`score-{band}`）と `is-best` はセルのボタン `.comparison-cell-button` に付け、`<td class="comparison-cell">` のクラスは変えない（4.5 の選択中は `.comparison-cell.is-selected` で td に付ける）。詳細の URL は router.py の `DETAIL_PATH`（4.4 はこれでルートを登録する）。一覧には潮位の cm を出さない（詳細だけに基準面と併記）。「—」にするマクロ `value_or_dash` / `text_or_dash` は spot_row.html の中にあるので、4.4 の detail.html でも使うなら共通の partial に移す。レビューでの任意の改善案（未対応）: 失敗行の td と notices の ul に付けた role が本来の役割を上書きしている、算出不可のセルで「一部欠損」も出て冗長
+- 4.4: `GET /compare/detail` は router.py の `detail()`。「—」にするマクロは `partials/_macros.html` に移した。条件データの取得に失敗したときは 200 で `FETCH_FAILED_MESSAGE` を返す。spot_id が整数でなければ 404、釣り場の読み取り失敗は 500 の部分 HTML。合計式の「項目の点の合計」はテンプレートの `sum(attribute="points")` で出している（任意の改善: DetailView に整形済みの値を持たせる）。4.5 への引き継ぎ（必須）: htmx 2 は既定で 4xx/5xx を swap しないので、`#comparison-detail` を対象とする 404/422/500 の部分 HTML を差し込む設定（`htmx:beforeSwap` で `shouldSwap=true` など）を行うか、行わないと決めて記録すること
