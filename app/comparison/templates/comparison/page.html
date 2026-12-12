@@ -1,6 +1,8 @@
 {#- 比較画面の枠。釣り場・条件データを読まずに描き、一覧は /compare/grid を htmx で遅延読み込みする（11.1）。
     コンテキスト: controls（ControlsView）、grid_url（正規化済みクエリ付きの一覧の URL）、
-    invalid_query_message（URL の指定が無効だったときの通知、なければ None、2.9） -#}
+    invalid_query_message（URL の指定が無効だったときの通知、なければ None、2.9）
+    指定が無効だったときは、最初の一覧の読み込みに notice=invalid を付ける（hx-vals）。一覧の応答は
+    通知欄を帯域外更新で差し替えるため、付けないと最初の読み込みで通知が消える -#}
 {% extends "base.html" %}
 {% block title %}釣り場の比較 | {{ layout.app_name }}{% endblock %}
 {% block head_extra %}
@@ -22,6 +24,10 @@
 <div id="comparison-grid" class="comparison-grid"
      hx-get="{{ grid_url }}"
      hx-trigger="load"
+     {%- if invalid_query_message %}
+     hx-vals='{"notice": "invalid"}'
+     hx-disinherit="hx-vals"
+     {%- endif %}
      hx-indicator="#comparison-loading"
      aria-live="polite">
   <p class="comparison-grid-placeholder">一覧を読み込んでいます…</p>

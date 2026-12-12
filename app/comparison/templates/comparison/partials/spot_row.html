@@ -1,0 +1,16 @@
+{#- 一覧の 1 釣り場の行。コンテキスト: row（SpotRowView）、grid（GridView、列数に使う）
+    先頭の見出しセルに名前と種別、続けて列の時刻ごとに 1 セル（取得に失敗した行は失敗メッセージ）。
+    見出しセルの要約・警告とセルの中身（スコア・条件値）はタスク 4.3 の範囲 -#}
+<tr class="comparison-row{% if row.failed %} is-failed{% endif %}" data-spot-id="{{ row.spot_id }}">
+  <th scope="row" class="comparison-spot">
+    <span class="comparison-spot-name">{{ row.name }}</span>
+    <span class="comparison-spot-type">{{ row.type_label }}</span>
+  </th>
+  {%- if row.failed %}
+  <td class="comparison-row-failure" colspan="{{ grid.columns | length }}">{{ row.failure_message }}</td>
+  {%- else %}
+  {%- for cell in row.cells %}
+  <td class="comparison-cell" data-hour="{{ cell.hour }}"></td>
+  {%- endfor %}
+  {%- endif %}
+</tr>

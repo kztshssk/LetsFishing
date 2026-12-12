@@ -5,33 +5,52 @@
   遅延読み込みする（11.1）
 - 切り替えのリンクは ``href="/compare?..."``（JS なしでも遷移できる）と、一覧領域だけを
   取得する ``hx-get="/compare/grid?..."`` ＋ ``hx-push-url="/compare?..."`` を併せ持つ（2.7, 2.8）
+- ``GET /compare/grid``: 一覧の部分 HTML。比較対象の釣り場を名前順で読み（同期の読み取りは
+  スレッドで実行）、表示上限で切り、条件データを並行取得して一覧を描く。切り替え UI と
+  無効指定の通知（``#comparison-query-notice``）は帯域外更新で同梱する（2.7, 2.9）。
+  生成ごとに釣り場数・失敗数・所要時間をロガー ``app.comparison`` に INFO で記録する
 - 依存はすべて差し替えられる: ``get_clock``（既定 ``app.core.time.now_jst``）、
-  ``get_comparison_config``、``get_conditions_service``（``app.dependency_overrides``）
+  ``get_comparison_config``、``get_conditions_service``、``get_session``
+  （``app.dependency_overrides``）
 
 「今日」は要求ごとに ``today_in_jst(clock())`` で求める。
 """
 
+import logging
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Annotated, Final
+from typing import Annotated, Any, Final
 
+import anyio.to_thread
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
+from app.comparison.config import ComparisonConfig, get_comparison_config
+from app.comparison.fetcher import ConditionsProvider, SpotFetchResult, fetch_conditions_for_spots
+from app.comparison.grid_builder import build_grid
 from app.comparison.query import (
     ComparisonQuery,
     DateOption,
     ParsedQuery,
     RangeKey,
     StepHours,
+    date_label_ja,
     date_options,
     parse_comparison_query,
     to_query_string,
     today_in_jst,
 )
+from app.conditions.dependencies import get_conditions_service
+from app.core.db import get_session
 from app.core.templating import templates
 from app.core.time import now_jst
+from app.spots import service as spot_service
+
+logger = logging.getLogger("app.comparison")
 
 router = APIRouter()
 
@@ -39,6 +58,15 @@ Clock = Callable[[], datetime]
 
 PAGE_PATH: Final[str] = "/compare"
 GRID_PATH: Final[str] = "/compare/grid"
+
+# 枠の URL の指定が無効だったことを一覧の要求に伝える引数（``notice=invalid``）。
+# 枠は正規化済みクエリで一覧を読むため、一覧側では無効だったことがわからない。枠はこの引数を
+# ``hx-vals`` で最初の読み込みにだけ付け、一覧の応答（帯域外更新）が通知を消さないようにする
+NOTICE_PARAM: Final[str] = "notice"
+NOTICE_INVALID: Final[str] = "invalid"
+
+# 釣り場の読み取りに失敗したときの一覧の部分 HTML（500）の文言
+GRID_LOAD_FAILED_MESSAGE: Final[str] = "一覧を読み込めませんでした"
 
 # 不正なクエリを既定値に置き換えたときの通知（2.9）
 INVALID_QUERY_MESSAGE: Final[str] = (
@@ -55,6 +83,9 @@ def get_clock() -> Clock:
 
 
 ClockDep = Annotated[Clock, Depends(get_clock)]
+SessionDep = Annotated[Session, Depends(get_session)]
+ConfigDep = Annotated[ComparisonConfig, Depends(get_comparison_config)]
+ConditionsDep = Annotated[ConditionsProvider, Depends(get_conditions_service)]
 
 
 # --- 切り替え UI ------------------------------------------------------------------
@@ -141,3 +172,71 @@ def page(request: Request, clock: ClockDep) -> HTMLResponse:
             "invalid_query_message": INVALID_QUERY_MESSAGE if parsed.invalid_fields else None,
         },
     )
+
+
+# --- 一覧 --------------------------------------------------------------------------
+
+
+def _grid_response(
+    request: Request, context: dict[str, Any], status_code: int = 200
+) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request, "comparison/partials/grid.html", context, status_code=status_code
+    )
+
+
+@router.get(GRID_PATH, response_class=HTMLResponse)
+async def grid(
+    request: Request,
+    session: SessionDep,
+    clock: ClockDep,
+    config: ConfigDep,
+    conditions: ConditionsDep,
+) -> HTMLResponse:
+    """一覧の部分 HTML（1.1, 1.3, 1.4, 2.3〜2.5, 2.7, 2.9, 4.5, 10.1, 11.3）。
+
+    クエリ解析 → 比較対象の取得（スレッドで実行）→ 表示上限の適用 → 条件データの並行取得
+    → 一覧の組み立て → 描画。切り替え UI と無効指定の通知は帯域外更新で同梱する。
+    潮位で並べ替える引数は持たない（4.5）。釣り場の読み取りに失敗したら 500 の部分 HTML。
+    """
+    started = time.perf_counter()
+    now = clock()
+    today = today_in_jst(now)
+    parsed = parse_comparison_query(request.query_params, today)
+    invalid = bool(parsed.invalid_fields) or (
+        request.query_params.get(NOTICE_PARAM) == NOTICE_INVALID
+    )
+    context: dict[str, Any] = {
+        "controls": build_controls(parsed.query, date_options(today)),
+        "invalid_query_message": INVALID_QUERY_MESSAGE if invalid else None,
+        "date_label": date_label_ja(parsed.query.date),
+        "grid": None,
+        "error_message": None,
+    }
+
+    try:
+        targets = await anyio.to_thread.run_sync(spot_service.list_comparison_targets, session)
+    except SQLAlchemyError:
+        logger.exception("failed to read comparison targets")
+        context["error_message"] = GRID_LOAD_FAILED_MESSAGE
+        return _grid_response(request, context, status_code=500)
+
+    max_spots = config.display.max_spots
+    visible = targets[:max_spots]
+    hidden_spot_count = len(targets) - len(visible)
+    results: list[SpotFetchResult] = []
+    if visible:  # 比較対象 0 件なら条件データを要求しない（1.3）
+        results = await fetch_conditions_for_spots(
+            conditions, visible, today, config.fetch.max_concurrent_spots
+        )
+    context["grid"] = build_grid(parsed, today, results, hidden_spot_count, config, now)
+
+    failed_count = sum(1 for result in results if result.conditions is None)
+    logger.info(
+        "comparison grid generated: spots=%d failed=%d hidden=%d elapsed_ms=%.1f",
+        len(visible),
+        failed_count,
+        hidden_spot_count,
+        (time.perf_counter() - started) * 1000,
+    )
+    return _grid_response(request, context)

@@ -1,10 +1,15 @@
 """比較画面の HTTP テスト（TestClient）。
 
 4.1 の対象: 比較画面の枠（GET /compare）と機能モジュール（COMPARISON_FEATURE）。
-要件 1.5, 2.7, 2.8, 6.1, 11.1。アプリは ``comparison_client``（釣り場機能＋比較機能、
-時計・設定・条件データサービスを差し替え済み）を使う。固定時計の今日は 2026-12-09（水）。
+要件 1.5, 2.7, 2.8, 6.1, 11.1。
+4.2 の対象: 一覧の部分 HTML（GET /compare/grid）と一覧の外枠。要件 1.1, 1.3, 1.4, 2.3〜2.5,
+2.7, 2.9, 4.5, 10.1, 11.3。
+アプリは ``comparison_client``（釣り場機能＋比較機能、時計・設定・条件データサービスを
+差し替え済み）を使う。固定時計の今日は 2026-12-09（水）。
 """
 
+import asyncio
+import logging
 import re
 from collections.abc import Callable
 from datetime import datetime
@@ -15,6 +20,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from app.comparison.config import CONFIG_PATH_ENV, ComparisonConfigError, get_comparison_config
 from app.comparison.feature import (
@@ -22,12 +28,16 @@ from app.comparison.feature import (
     COMPARISON_STATIC_DIR,
     validate_config_on_startup,
 )
+from app.comparison.fetcher import FETCH_FAILED_MESSAGE
 from app.comparison.router import get_clock, router
 from app.core.app_factory import create_app
 from app.core.config import Settings
+from app.core.db import session_scope
 from app.core.layout import REQUIRED_ATTRIBUTIONS, NavItem
 from app.core.time import JST, now_jst
 from app.spots import service as spot_service
+from app.spots.models import SpotDTO, SpotType
+from app.spots.schemas import SpotInput
 
 REFERENCE_NOTE = (
     "スコアは条件から機械的に算出した参考値です。根拠を確認し、最終判断はご自身で行ってください"
@@ -237,3 +247,357 @@ def test_page_today_follows_the_clock(
     html = comparison_client.get("/compare").text
     assert [link["text"] for link in _links(html)][0] == ["今日", "12/10（木）"]
     assert 'hx-get="/compare/grid?date=2026-12-11&amp;step=3&amp;range=day"' in _grid_area(html)
+
+
+# --- 一覧（GET /compare/grid） ----------------------------------------------------
+
+GRID_URL = "/compare/grid"
+EMPTY_MESSAGE = "比較対象の釣り場がありません"
+
+
+def _add_spot(app: FastAPI, name: str, **overrides: Any) -> SpotDTO:
+    """一時 DB に釣り場を登録する（既定は比較対象）。座標は名前ごとに変える。"""
+    index = sum(ord(ch) for ch in name) % 50
+    values: dict[str, Any] = {
+        "name": name,
+        "lat": round(35.0 + index * 0.01, 4),
+        "lon": round(139.5 + index * 0.01, 4),
+        "spot_type": SpotType.BREAKWATER,
+        "sea_bearing_deg": 180,
+        "is_comparison_target": True,
+    }
+    values.update(overrides)
+    with session_scope(app.state.session_factory) as session:
+        return spot_service.create_spot(session, SpotInput(**values))
+
+
+def _row_names(html: str) -> list[str]:
+    return re.findall(r'<span class="comparison-spot-name">([^<]*)</span>', html)
+
+
+def _hour_headers(html: str) -> list[str]:
+    return re.findall(r'<th scope="col" class="comparison-hour">([^<]*)</th>', html)
+
+
+def _notice(html: str) -> str:
+    match = re.search(r'<div id="comparison-query-notice"[^>]*>.*?</div>', html, re.S)
+    assert match is not None
+    return match.group(0)
+
+
+def _attribution_section(html: str) -> str:
+    match = re.search(r'<section class="comparison-attributions".*?</section>', html, re.S)
+    assert match is not None
+    return match.group(0)
+
+
+def test_grid_lists_only_comparison_targets_in_name_order(
+    comparison_app: FastAPI, comparison_client: TestClient, fake_conditions: Any
+) -> None:
+    """比較対象だけが名前順に 1 行ずつ並び、釣り場ごとの要求は 1 回（1.1, 11.3）。"""
+    harbor = _add_spot(comparison_app, "B港", spot_type=SpotType.ROCKY)
+    _add_spot(comparison_app, "C浜", is_comparison_target=False)
+    breakwater = _add_spot(comparison_app, "A堤防")
+
+    response = comparison_client.get(f"{GRID_URL}?date=2026-12-10&step=3&range=day")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    html = response.text
+    assert _row_names(html) == ["A堤防", "B港"]
+    assert "C浜" not in html
+    types = re.findall(r'<span class="comparison-spot-type">([^<]*)</span>', html)
+    assert types == ["堤防", "磯"]
+    assert EMPTY_MESSAGE not in html
+    # 1 表示で釣り場ごとに 1 回、期間は今日〜3 日後（11.3）
+    assert fake_conditions.call_count == 2
+    for spot in (breakwater, harbor):
+        calls = fake_conditions.calls_for(spot)
+        assert len(calls) == 1
+        assert calls[0].start_date.isoformat() == "2026-12-09"
+        assert calls[0].end_date.isoformat() == "2026-12-12"
+
+
+def test_grid_switching_date_keeps_the_same_request_window(
+    comparison_app: FastAPI, comparison_client: TestClient, fake_conditions: Any
+) -> None:
+    """日付を切り替えても要求期間は同じ窓（11.3）。"""
+    _add_spot(comparison_app, "A堤防")
+    for day in ("2026-12-09", "2026-12-12"):
+        assert comparison_client.get(f"{GRID_URL}?date={day}").status_code == 200
+    windows = {(c.start_date.isoformat(), c.end_date.isoformat()) for c in fake_conditions.calls}
+    assert fake_conditions.call_count == 2
+    assert windows == {("2026-12-09", "2026-12-12")}
+
+
+def test_grid_without_targets_shows_empty_state_and_does_not_request_conditions(
+    comparison_app: FastAPI, comparison_client: TestClient, fake_conditions: Any
+) -> None:
+    """比較対象 0 件なら空状態と釣り場一覧へのリンク、条件データは要求しない（1.3）。"""
+    _add_spot(comparison_app, "C浜", is_comparison_target=False)
+
+    response = comparison_client.get(GRID_URL)
+
+    assert response.status_code == 200
+    html = response.text
+    assert EMPTY_MESSAGE in html
+    assert '<a href="/spots">釣り場一覧へ</a>' in html
+    assert "<table" not in html
+    assert "comparison-hidden-count" not in html
+    assert "comparison-attributions" not in html
+    assert fake_conditions.call_count == 0
+
+
+def test_grid_limits_rows_and_shows_hidden_count(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    comparison_config: Any,
+    fake_conditions: Any,
+) -> None:
+    """表示上限を超えたら上限までの釣り場だけを表示し、非表示の件数を示す（1.4）。"""
+    limited = comparison_config.model_copy(
+        update={"display": comparison_config.display.model_copy(update={"max_spots": 2})}
+    )
+    comparison_app.dependency_overrides[get_comparison_config] = lambda: limited
+    spots = [_add_spot(comparison_app, name) for name in ("D岬", "A堤防", "C浜", "B港")]
+
+    html = comparison_client.get(GRID_URL).text
+
+    assert _row_names(html) == ["A堤防", "B港"]
+    assert "ほかに 2 件の比較対象の釣り場を表示していません" in html
+    # 表示しない釣り場の条件データは要求しない
+    assert fake_conditions.call_count == 2
+    assert {spot.name for spot in spots if fake_conditions.calls_for(spot)} == {"A堤防", "B港"}
+
+
+def test_grid_within_limit_has_no_hidden_count(
+    comparison_app: FastAPI, comparison_client: TestClient
+) -> None:
+    _add_spot(comparison_app, "A堤防")
+    assert "comparison-hidden-count" not in comparison_client.get(GRID_URL).text
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("", [4, 7, 10, 13, 16, 19]),
+        ("?step=1&range=day", list(range(4, 20))),
+        ("?step=3&range=all", list(range(0, 24, 3))),
+        ("?step=1&range=all", list(range(24))),
+    ],
+)
+def test_grid_column_headers_follow_step_and_range(
+    comparison_app: FastAPI, comparison_client: TestClient, query: str, expected: list[int]
+) -> None:
+    """列の時刻の見出しは左から時刻順で、表示間隔・表示範囲に従う（2.3, 2.4, 2.5）。"""
+    _add_spot(comparison_app, "A堤防")
+    html = comparison_client.get(f"{GRID_URL}{query}").text
+    assert _hour_headers(html) == [f"{hour}時" for hour in expected]
+    # 行のセルは列の時刻と同じ数・順序
+    assert re.findall(r'class="comparison-cell" data-hour="(\d+)"', html) == [
+        str(hour) for hour in expected
+    ]
+
+
+def test_grid_includes_controls_out_of_band_with_the_selection(
+    comparison_app: FastAPI, comparison_client: TestClient
+) -> None:
+    """切り替え UI を帯域外更新で同梱し、選択状態を反映する（2.7）。"""
+    _add_spot(comparison_app, "A堤防")
+    html = comparison_client.get(f"{GRID_URL}?date=2026-12-12&step=1&range=all").text
+
+    assert 'hx-swap-oob="true"' in _controls(html).split(">", 1)[0]
+    assert _selected(html) == [["3日後", "12/12（土）"], ["1", "時間ごと"], ["終日"]]
+    links = {tuple(link["text"]): link for link in _links(html)}
+    today_link = links[("今日", "12/9（水）")]
+    assert today_link["hx-get"] == "/compare/grid?date=2026-12-09&amp;step=1&amp;range=all"
+    assert today_link["hx-push-url"] == "/compare?date=2026-12-09&amp;step=1&amp;range=all"
+    assert today_link["hx-target"] == "#comparison-grid"
+
+
+def test_grid_empty_state_also_includes_out_of_band_controls(
+    comparison_client: TestClient,
+) -> None:
+    html = comparison_client.get(f"{GRID_URL}?date=2026-12-09").text
+    assert EMPTY_MESSAGE in html
+    assert 'hx-swap-oob="true"' in _controls(html).split(">", 1)[0]
+    assert _selected(html)[0] == ["今日", "12/9（水）"]
+
+
+def test_grid_with_valid_query_clears_the_notice_out_of_band(
+    comparison_app: FastAPI, comparison_client: TestClient
+) -> None:
+    """有効な指定なら、枠の通知欄を帯域外更新で空にする（前の通知を残さない、2.9）。"""
+    _add_spot(comparison_app, "A堤防")
+    html = comparison_client.get(f"{GRID_URL}?date=2026-12-10&step=3&range=day").text
+    notice = _notice(html)
+    assert 'hx-swap-oob="true"' in notice
+    assert INVALID_NOTICE not in html
+    assert "<p>" not in notice
+
+
+@pytest.mark.parametrize(
+    ("query", "selected"),
+    [
+        (
+            "?date=2026-12-13&step=2&range=night",
+            [["明日", "12/10（木）"], ["3", "時間ごと"], ["日中"]],
+        ),
+        ("?date=", [["明日", "12/10（木）"], ["3", "時間ごと"], ["日中"]]),
+        ("?date=2026-12-08&step=1", [["明日", "12/10（木）"], ["1", "時間ごと"], ["日中"]]),
+        ("?date=2026-12-12&range=x", [["3日後", "12/12（土）"], ["3", "時間ごと"], ["日中"]]),
+    ],
+)
+def test_grid_with_invalid_query_uses_defaults_and_notifies_out_of_band(
+    comparison_app: FastAPI, comparison_client: TestClient, query: str, selected: list[list[str]]
+) -> None:
+    """不正な項目だけを既定値に置き換えて一覧を表示し、通知を帯域外更新で出す（2.9）。"""
+    _add_spot(comparison_app, "A堤防")
+    response = comparison_client.get(f"{GRID_URL}{query}")
+    assert response.status_code == 200
+    html = response.text
+    notice = _notice(html)
+    assert 'hx-swap-oob="true"' in notice
+    assert INVALID_NOTICE in notice
+    assert _row_names(html) == ["A堤防"]
+    assert _selected(html) == selected
+
+
+def test_grid_keeps_the_frame_notice_on_the_first_load(
+    comparison_app: FastAPI, comparison_client: TestClient
+) -> None:
+    """枠の指定が無効だったときは、正規化済みクエリでの最初の読み込みでも通知を消さない（2.9）。"""
+    _add_spot(comparison_app, "A堤防")
+    grid_area = _grid_area(comparison_client.get("/compare?date=2026-12-13").text)
+    assert 'hx-get="/compare/grid?date=2026-12-10&amp;step=3&amp;range=day"' in grid_area
+    assert """hx-vals='{"notice": "invalid"}'""" in grid_area
+    assert 'hx-disinherit="hx-vals"' in grid_area
+    assert "hx-vals" not in _grid_area(comparison_client.get("/compare").text)
+
+    html = comparison_client.get(f"{GRID_URL}?date=2026-12-10&step=3&range=day&notice=invalid").text
+    assert INVALID_NOTICE in _notice(html)
+    html = comparison_client.get(f"{GRID_URL}?date=2026-12-10&step=3&range=day&notice=x").text
+    assert INVALID_NOTICE not in html
+
+
+def test_grid_shows_deduplicated_attributions_below_the_table(
+    comparison_app: FastAPI, comparison_client: TestClient
+) -> None:
+    """表の下に、表示している条件データの出典を重複なく表示する（10.1）。"""
+    _add_spot(comparison_app, "A堤防")
+    _add_spot(comparison_app, "B港")
+    html = comparison_client.get(GRID_URL).text
+
+    section = _attribution_section(html)
+    assert html.index("</table>") < html.index(section)
+    assert "この表のデータ出典" in section
+    assert re.findall(r'data-provider="([^"]+)"', section) == ["open_meteo", "jma"]
+    for entry in REQUIRED_ATTRIBUTIONS:
+        if entry.key in ("open_meteo", "jma"):
+            assert section.count(entry.text) == 1
+            assert f'href="{entry.url}"' in section
+            assert entry.license_note is not None
+            assert entry.license_note in section
+    # 地図の出典（osm）は条件データの出典ではない
+    osm = next(entry for entry in REQUIRED_ATTRIBUTIONS if entry.key == "osm")
+    assert osm.text not in section
+
+
+def test_grid_failed_spot_does_not_break_other_rows(
+    comparison_app: FastAPI, comparison_client: TestClient, fake_conditions: Any
+) -> None:
+    """1 釣り場の取得失敗はその行だけにとどまり、出典は成功した釣り場から集める。"""
+    failing = _add_spot(comparison_app, "A堤防")
+    _add_spot(comparison_app, "B港")
+    fake_conditions.set_result(failing, RuntimeError("boom"))
+
+    response = comparison_client.get(GRID_URL)
+
+    assert response.status_code == 200
+    html = response.text
+    assert _row_names(html) == ["A堤防", "B港"]
+    assert html.count(FETCH_FAILED_MESSAGE) == 1
+    assert "comparison-attributions" in html
+
+
+def test_grid_returns_500_partial_when_reading_spots_fails(
+    comparison_client: TestClient, fake_conditions: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """釣り場の読み取りに失敗したら 500 の部分 HTML を返し、条件データは要求しない。"""
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise OperationalError("SELECT spots", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(spot_service, "list_comparison_targets", broken)
+
+    response = comparison_client.get(GRID_URL)
+
+    assert response.status_code == 500
+    assert response.headers["content-type"].startswith("text/html")
+    html = response.text
+    assert "一覧を読み込めませんでした" in html
+    assert "<html" not in html  # 部分 HTML（共通レイアウトを含まない）
+    assert fake_conditions.call_count == 0
+
+
+def test_grid_reads_spots_in_a_worker_thread(
+    comparison_app: FastAPI, comparison_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """同期の釣り場の読み取りはイベントループ上で実行しない（スレッドに逃がす）。"""
+    _add_spot(comparison_app, "A堤防")
+    original = spot_service.list_comparison_targets
+    on_event_loop: list[bool] = []
+
+    def spy(session: Any) -> list[SpotDTO]:
+        try:
+            asyncio.get_running_loop()
+            on_event_loop.append(True)
+        except RuntimeError:
+            on_event_loop.append(False)
+        return original(session)
+
+    monkeypatch.setattr(spot_service, "list_comparison_targets", spy)
+    assert comparison_client.get(GRID_URL).status_code == 200
+    assert on_event_loop == [False]
+
+
+def test_grid_logs_one_info_summary_per_generation(
+    comparison_app: FastAPI,
+    comparison_client: TestClient,
+    fake_conditions: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """一覧の生成ごとに釣り場数・失敗数・所要時間を INFO で 1 回記録する。"""
+    failing = _add_spot(comparison_app, "A堤防")
+    _add_spot(comparison_app, "B港")
+    fake_conditions.set_result(failing, RuntimeError("boom"))
+    caplog.set_level(logging.INFO, logger="app.comparison")
+
+    comparison_client.get(GRID_URL)
+
+    summaries = [
+        record
+        for record in caplog.records
+        if record.name == "app.comparison"
+        and record.levelno == logging.INFO
+        and record.getMessage().startswith("comparison grid generated")
+    ]
+    assert len(summaries) == 1
+    message = summaries[0].getMessage()
+    assert "spots=2" in message
+    assert "failed=1" in message
+    assert "elapsed_ms=" in message
+
+
+def test_grid_route_has_no_sort_parameter() -> None:
+    """潮位で並べ替える引数を持たない（4.5）。宣言したクエリ引数はない。"""
+    route = next(r for r in router.routes if isinstance(r, APIRoute) and r.path == GRID_URL)
+    assert route.methods == {"GET"}
+    assert route.dependant.query_params == []
+
+
+def test_grid_ignores_sort_requests(comparison_app: FastAPI, comparison_client: TestClient) -> None:
+    _add_spot(comparison_app, "B港")
+    _add_spot(comparison_app, "A堤防")
+    html = comparison_client.get(f"{GRID_URL}?sort=tide&order=desc").text
+    assert _row_names(html) == ["A堤防", "B港"]

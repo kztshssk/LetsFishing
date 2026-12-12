@@ -101,7 +101,7 @@
   - _Depends: 1.2, 2.2_
   - _Requirements: 1.5, 2.7, 2.8, 6.1, 11.1_
 
-- [ ] 4.2 一覧の部分 HTML のエンドポイントと一覧の外枠を実装する
+- [x] 4.2 一覧の部分 HTML のエンドポイントと一覧の外枠を実装する
   - クエリを解釈し、比較対象の釣り場を名前順で読み（同期の読み取りはスレッドに逃がす）、表示上限で切り、並行取得と一覧の組み立てを行って描く
   - 無効な指定の通知、非表示件数、比較対象 0 件の空状態と釣り場一覧へのリンク、時刻の見出し、表の下の出典を描き、切り替え UI を帯域外更新で同梱して選択状態を反映する
   - 比較対象 0 件なら条件データを要求しない。釣り場の読み取りの失敗は 500 の部分 HTML にする。潮位による並べ替えの引数は持たない
@@ -177,3 +177,4 @@
 - 3.3: `row_notices(conditions)` は公開関数で、3.4 の詳細表示でも使える。`build_grid(parsed, today, results, hidden_spot_count, cfg, now)` と `build_failed_row(spot, message)` と `merge_attributions` を追加した。気象庁潮位の fetched_at が None のときは、stale の通知に「取得時刻不明」と出す
 - 3.4: `build_detail(spot, conditions, at, cfg)` の `conditions` は 17 行（design の列挙に潮回り・日の出・日の入りを加えた）。潮汐データがなければ潮位・潮の動きは「データなし」、値の欠損は「—」。`fetched_at_label` は気象・波のうち欠損でないソースだけを示す。router（4.4）は `at` を選択日の `hour` 時（JST aware）で渡す。月日と曜日の表記は query の公開関数 `date_label_ja`（日付タブと共通）を使う
 - 4.1: 枠は `app/comparison/router.py`（`get_clock` の既定は `now_jst`、`build_controls` で切り替えリンクを組み立てる）、機能は `app/comparison/feature.py` の `COMPARISON_FEATURE`。`partials/controls.html` は `oob` が真なら `hx-swap-oob="true"` を付けるので、4.2 でそのまま再利用する。設計の不足: 枠は正規化済みクエリで一覧を読むため、2.9 の通知は grid.html では最初の表示に出ない。枠の `#comparison-query-notice` に出しているので、4.2 では一覧の応答でこれを帯域外更新で差し替え（有効な指定なら空にする）、HTTP テストで確かめること。comparison.js の script タグは 4.5 で `page.html` に足す。テスト用フィクスチャ `comparison_app` / `comparison_client` / `clear_comparison_config_cache` が conftest にある
+- 4.2: `GET /compare/grid` は router.py の `grid()`。行は `partials/spot_row.html`（最小の実装。4.3 で中身を作る）。設計からの逸脱: 枠の指定が無効なときだけ、page.html の `#comparison-grid` に `hx-vals='{"notice": "invalid"}'` と `hx-disinherit="hx-vals"` を付け、grid は `notice=invalid`（`NOTICE_PARAM`）を受けると通知を出し続ける。API Contract にない表示専用の引数で、切り替えリンクには付かない。4.5 の再読み込みボタンは `#comparison-grid` を再トリガーせず、最後に失敗した要求の URL（`htmx:responseError` / `htmx:sendError` の `detail.pathInfo` など）で再発行すること（再トリガーすると初期の URL と notice=invalid で要求してしまう）。500 の部分 HTML にも OOB 要素が含まれるため、4.5 でエラー応答を swap する設定にするなら OOB も適用される点に注意
