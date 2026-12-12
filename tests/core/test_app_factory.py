@@ -150,8 +150,12 @@ def test_main_module_exposes_default_features_and_app(
 
     main = importlib.reload(main)
     try:
-        # 既定機能は spots → conditions の順（後続機能はその後ろに追加する）
-        assert [feature.name for feature in main.DEFAULT_FEATURES] == ["spots", "conditions"]
+        # 既定機能は spots → conditions → comparison の順（後続機能はその後ろに追加する）
+        assert [feature.name for feature in main.DEFAULT_FEATURES] == [
+            "spots",
+            "conditions",
+            "comparison",
+        ]
         assert isinstance(main.app, FastAPI)
         assert main.app.state.engine.url.database == db_path.as_posix()
     finally:

@@ -131,8 +131,8 @@
   - 完了状態: 枠の HTML がスクリプトを読み込み、500 の一覧応答に対してエラー表示と再読み込みボタンが出ることを、スクリプトのイベント登録を含む HTML の検査と（任意の）ブラウザテストで確認できる
   - _Requirements: 11.4_
 
-- [ ] 5. 統合: アプリへの組み込み
-- [ ] 5.1 比較機能をアプリの機能一覧に登録し、実際の上流と結線する
+- [x] 5. 統合: アプリへの組み込み
+- [x] 5.1 比較機能をアプリの機能一覧に登録し、実際の上流と結線する
   - アプリの既定の機能一覧の末尾（釣り場・条件データの機能の後）に比較機能を加える（共通基盤が用意した拡張手順どおり。上流のコードは変更しない）
   - 実際の釣り場サービス（一時ファイルの SQLite）と、条件データサービスの依存差し替え（フェイク。比較側と同じ固定時計）で、共通レイアウト・ナビ・フッターを含めて比較画面が動くことを確かめる
   - 不正な設定ファイルを環境変数で指定するとアプリの起動が設定エラーで失敗し、正しい設定に戻して再起動すると変更後の設定でスコアが出ることを確かめる
@@ -181,3 +181,4 @@
 - 4.3: 行とセルは `partials/spot_row.html`。帯（`score-{band}`）と `is-best` はセルのボタン `.comparison-cell-button` に付け、`<td class="comparison-cell">` のクラスは変えない（4.5 の選択中は `.comparison-cell.is-selected` で td に付ける）。詳細の URL は router.py の `DETAIL_PATH`（4.4 はこれでルートを登録する）。一覧には潮位の cm を出さない（詳細だけに基準面と併記）。「—」にするマクロ `value_or_dash` / `text_or_dash` は spot_row.html の中にあるので、4.4 の detail.html でも使うなら共通の partial に移す。レビューでの任意の改善案（未対応）: 失敗行の td と notices の ul に付けた role が本来の役割を上書きしている、算出不可のセルで「一部欠損」も出て冗長
 - 4.4: `GET /compare/detail` は router.py の `detail()`。「—」にするマクロは `partials/_macros.html` に移した。条件データの取得に失敗したときは 200 で `FETCH_FAILED_MESSAGE` を返す。spot_id が整数でなければ 404、釣り場の読み取り失敗は 500 の部分 HTML。合計式の「項目の点の合計」はテンプレートの `sum(attribute="points")` で出している（任意の改善: DetailView に整形済みの値を持たせる）。4.5 への引き継ぎ（必須）: htmx 2 は既定で 4xx/5xx を swap しないので、`#comparison-detail` を対象とする 404/422/500 の部分 HTML を差し込む設定（`htmx:beforeSwap` で `shouldSwap=true` など）を行うか、行わないと決めて記録すること
 - 4.5: `static/comparison.js`（spot_map.js と同じ形。Node のテストは `tests/comparison/comparison.test.js`）。一覧の失敗時は、500 の応答を swap せず（OOB も適用しない）、ブラウザ側でエラー表示を作る。再読み込みボタンは失敗した要求の `pathInfo.finalRequestPath` で再発行する。決定: 詳細パネルへの 404/422/500 は `htmx:beforeSwap` で `shouldSwap=true`・`isError=false` にして差し込む（それ以外のステータスは既定どおり）。イベントの項目名は htmx 2.0.4 の実ソースで確認済み。任意の改善案（未対応）: 選択中の印は beforeRequest で付けるため、詳細の要求が失敗しても残る。`aria-pressed` は一度選んだボタンにしか付かない（spot_row.html で初期値 false を付けると一貫する）
+- 5.1: `app/main.py` の `DEFAULT_FEATURES` は spots → conditions → comparison の順。結合テスト `tests/comparison/test_integration.py` は `create_app(settings, DEFAULT_FEATURES)` でアプリを作り、`get_clock` と `get_conditions_service` だけを差し替える（設定は環境変数 `CONFIG_PATH_ENV` から読み、アプリを作るたびに `cache_clear()`）。6.2 の通しテストはこの形を流用できる
