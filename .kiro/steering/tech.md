@@ -8,7 +8,7 @@
 
 - Spring Boot が HTML（Thymeleaf）と、htmx で差し替える部分 HTML を返す。SPA にはしない
 - 外部データはすべてサーバー側で取得し、PostgreSQL にキャッシュする。気象庁の潮位表は CORS に対応していないため、ブラウザから直接取得しない
-- 機能は「釣り場データ」「外部条件データ」「判断支援」の3領域に分ける。領域間は、各領域が公開するサービスのインターフェースだけで連携する
+- 機能は「釣り場データ」「外部条件データ」「判断支援」の3領域に分ける。各領域の中はヘキサゴナル（ports & adapters）で構成し、領域間は公開する入力 port（ユースケースの `interface`）だけで連携する。AWS の構成を性能やコストを見て変えても、ドメインとユースケースに波及しないようにするため（`architecture.md` を参照）
 - 実行環境は ECS on Fargate（ALB の背後）、DB は RDS for PostgreSQL。アプリはステートレスにし、状態は DB にだけ持つ
 
 ## 主要技術
@@ -25,6 +25,7 @@
 - **Flyway**: スキーマのマイグレーション。スキーマは SQL で管理し、JPA の自動生成（`ddl-auto`）は使わない
 - **Spring の `RestClient`**: 外部 API（Open-Meteo、気象庁）の取得。テストではモックに差し替える
 - **Spring Modulith**: 3領域の境界と依存の向きをテストで検証する
+- **jMolecules + ArchUnit**: ヘキサゴナルの役割（port、adapter）を注釈で示し、依存の向きをテストで検証する（`architecture.md` を参照）
 - **Bean Validation**: フォーム入力と設定値の検証
 - **java.time**: 日時はすべて `ZoneId.of("Asia/Tokyo")` を基準に扱う。日の出・日の入りの計算ライブラリは marine-conditions の design で選ぶ
 
