@@ -4,14 +4,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import com.letsfishing.core.Coordinates;
 import com.letsfishing.core.config.CoreConfig;
+import com.letsfishing.spots.DuplicateSpotNameException;
 import com.letsfishing.spots.FindSpotsUseCase;
 import com.letsfishing.spots.ManageSpotsUseCase;
+import com.letsfishing.spots.SpotDraft;
 import com.letsfishing.spots.SpotId;
+import com.letsfishing.spots.SpotNotFoundException;
+import com.letsfishing.spots.SpotStorageException;
 import com.letsfishing.spots.SpotType;
 import com.letsfishing.spots.SpotView;
 import java.nio.charset.StandardCharsets;
@@ -19,9 +24,14 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
@@ -31,11 +41,11 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester.MockMvcRequest
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /**
- * 新規・編集のフォームの表示と入力の検証（要件 1.4、1.5、2.1〜2.9、3.2、5.1、5.4）。保存の成功と保存の失敗はタスク 4.5 で確かめる。地図の動き（Leaflet）は E2E
- * テストで確かめる。
+ * 新規・編集のフォームの表示、入力の検証、保存と保存の失敗の扱い（要件 1.3〜1.8、2.1〜2.9、3.2、5.1〜5.4）。地図の動き（Leaflet）は E2E テストで確かめる。
  */
 @WebMvcTest(SpotFormController.class)
 @Import(CoreConfig.class)
+@ExtendWith(OutputCaptureExtension.class)
 class SpotFormControllerTest {
 
     static final UUID ID_A = UUID.fromString("00000000-0000-0000-0000-00000000000a");
@@ -304,7 +314,143 @@ class SpotFormControllerTest {
         assertThat(body(result)).doesNotContain("checked=\"checked\"");
     }
 
+    // --- 保存 ---
+
+    @Test
+    void 登録に成功したら一覧へ303で相対リダイレクトしメモをそのまま渡す() {
+        MvcTestResult result = validPost(
+                        "/spots", "name", " 相模湾の堤防　", "memo", "  朝マズメ\n南風に注意  ", "tideStationCode", " qs ")
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.SEE_OTHER).hasHeader("Location", "/spots");
+        verify(manageSpots)
+                .register(new SpotDraft(
+                        "相模湾の堤防",
+                        new Coordinates(35.1, 139.6),
+                        SpotType.BREAKWATER,
+                        180,
+                        "  朝マズメ\n南風に注意  ",
+                        true,
+                        "qs"));
+    }
+
+    @Test
+    void 編集に成功したら対象の識別子で更新し一覧へ303でリダイレクトする() {
+        MvcTestResult result =
+                validPost("/spots/" + ID_A, "tideStationCode", "QS").exchange();
+
+        assertThat(result).hasStatus(HttpStatus.SEE_OTHER).hasHeader("Location", "/spots");
+        verify(manageSpots)
+                .update(
+                        new SpotId(ID_A),
+                        new SpotDraft(
+                                "相模湾の堤防", new Coordinates(35.1, 139.6), SpotType.BREAKWATER, 180, null, true, "QS"));
+    }
+
+    @Test
+    void 観測地点コードを空欄にした編集は上書きの解除として渡す() {
+        MvcTestResult result =
+                validPost("/spots/" + ID_A, "tideStationCode", "　").exchange();
+
+        assertThat(result).hasStatus(HttpStatus.SEE_OTHER);
+        ArgumentCaptor<SpotDraft> draft = ArgumentCaptor.forClass(SpotDraft.class);
+        verify(manageSpots).update(eq(new SpotId(ID_A)), draft.capture());
+        assertThat(draft.getValue().tideStationCode()).isNull();
+    }
+
+    @Test
+    void 保存のときの重複は名前欄のエラーとして入力した値を保ったまま422で再表示する() {
+        given(manageSpots.register(any())).willThrow(new DuplicateSpotNameException("相模湾の堤防"));
+
+        MvcTestResult result = validPost("/spots", "memo", "南風に注意").exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(body(result))
+                .contains("action=\"/spots\"")
+                .contains("同じ名前の釣り場がすでにあります")
+                .contains("value=\"相模湾の堤防\"")
+                .contains("value=\"35.1\"")
+                .contains("value=\"139.6\"")
+                .contains("value=\"180\"")
+                .contains(">南風に注意</textarea>")
+                .doesNotContain("保存できませんでした");
+    }
+
+    @Test
+    void 編集の保存のときの重複は編集の送信先と削除の操作を保って422で再表示する() {
+        given(findSpots.findById(new SpotId(ID_A))).willReturn(Optional.of(savedSpotA()));
+        willThrow(new DuplicateSpotNameException("相模湾の堤防")).given(manageSpots).update(eq(new SpotId(ID_A)), any());
+
+        MvcTestResult result = validPost("/spots/" + ID_A).exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(body(result))
+                .contains("action=\"/spots/" + ID_A + "\"")
+                .contains("同じ名前の釣り場がすでにあります")
+                .contains("value=\"相模湾の堤防\"")
+                .contains("「城ヶ島の磯」を削除します。よろしいですか？");
+    }
+
+    @Test
+    void 保存先の障害はERRORを1回記録し保存できなかった旨と入力値を503で再表示する(CapturedOutput output) {
+        String memo = "秘密のポイントは赤灯台の先";
+        given(manageSpots.register(any()))
+                .willThrow(new SpotStorageException("failed to save spot", new IllegalStateException("db down")));
+
+        MvcTestResult result =
+                validPost("/spots", "memo", memo, "tideStationCode", "QS").exchange();
+
+        assertThat(result).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(body(result))
+                .contains("保存できませんでした。時間をおいて再度お試しください。")
+                .contains("action=\"/spots\"")
+                .contains("value=\"相模湾の堤防\"")
+                .contains("value=\"35.1\"")
+                .contains("value=\"139.6\"")
+                .contains("<option value=\"BREAKWATER\" selected=\"selected\">堤防</option>")
+                .contains("value=\"180\"")
+                .contains(">" + memo + "</textarea>")
+                .contains("value=\"QS\"")
+                .doesNotContain("入力に誤りがあります");
+        String log = output.getAll();
+        assertThat(log.split(Pattern.quote("SpotStorageException: failed to save spot"), -1))
+                .hasSize(2);
+        assertThat(log).contains("ERROR").doesNotContain(memo);
+    }
+
+    @Test
+    void 編集の保存先の障害も入力値を保ったまま編集の送信先で503で再表示する() {
+        willThrow(new SpotStorageException("failed to save spot", new IllegalStateException("db down")))
+                .given(manageSpots)
+                .update(eq(new SpotId(ID_A)), any());
+
+        MvcTestResult result = validPost("/spots/" + ID_A).exchange();
+
+        assertThat(result).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(body(result))
+                .contains("保存できませんでした。時間をおいて再度お試しください。")
+                .contains("action=\"/spots/" + ID_A + "\"")
+                .contains("value=\"相模湾の堤防\"");
+    }
+
+    @Test
+    void 存在しない釣り場の編集の保存は見つからない旨を404で出す() {
+        willThrow(new SpotNotFoundException(new SpotId(ID_A)))
+                .given(manageSpots)
+                .update(eq(new SpotId(ID_A)), any());
+
+        MvcTestResult result = validPost("/spots/" + ID_A).exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(body(result)).contains("釣り場が見つかりません").contains("href=\"/spots\"");
+    }
+
     // --- 補助 ---
+
+    private static SpotView savedSpotA() {
+        return new SpotView(
+                new SpotId(ID_A), "城ヶ島の磯", new Coordinates(35.1, 139.6), SpotType.ROCKY, 225, null, true, null);
+    }
 
     /** 正しい値をそろえた要求。overrides（項目名と値の組）で一部の項目を置き換えて誤りにする。 */
     private MockMvcRequestBuilder validPost(String uri, String... overrides) {

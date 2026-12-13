@@ -106,7 +106,7 @@
   - `@WebMvcTest` で、複数の項目の誤りと重複が同時に示され値が残ること、種別の3つの選択肢、比較対象の初期値、方位の説明、存在しない釣り場の 404 を確かめられる
   - _Requirements: 1.4, 1.5, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.2, 5.1, 5.4_
 
-- [ ] 4.5 フォームの保存と保存の失敗の扱いを作る
+- [x] 4.5 フォームの保存と保存の失敗の扱いを作る
   - 検証を通った入力で登録・編集を行い、成功したら一覧へ `303` で相対リダイレクトする
   - 保存のときの重複の業務例外は、名前欄のエラーとして 422 で再表示する
   - 保存先の障害の例外は、ERROR を1回記録し、「保存できませんでした」と入力した値を保ったまま 503 で再表示する
@@ -196,3 +196,4 @@
 - 4.2: コントローラーを足すとアプリ全体の起動にユースケースの Bean が要るため、SpotsConfig（FindSpotsUseCase と ManageSpotsUseCase の Bean）を 5.1 から前倒しで作った。タスクの並びの見落とし
 - 4.3: SpotWebExceptionHandler は `@Order(HIGHEST_PRECEDENCE)`、`assignableTypes = {SpotListController.class}`（4.4 で SpotFormController を足す）。削除の操作は `spots/fragments/delete-button :: delete-button(spotId, spotName)` を再利用する。core の課題: モジュールのアドバイスがないコントローラーでは MethodArgumentTypeMismatchException が共通のハンドラで 500 になる（将来 core で 400 にするか検討）
 - 4.4: POST の保存成功の分岐は UnsupportedOperationException の仮置き（4.5 で SpotForm.toDraft() を使って置き換える）。緯度・経度・方位は type=text（inputmode 付き）にして不正な値も再表示する。地図の div は data-latitude-input / data-longitude-input / data-bearing-input を持つ（6.2 で使う）
+- 4.5: 保存の成功は RedirectView（303、相対の Location）。保存先の障害の 503 の編集画面では、DB を読み直さないので削除ボタンを出さない。入力の誤りの経路で isNameAvailable が保存先の障害を投げると 500 になる（設計の範囲外。validate-impl で再検討）

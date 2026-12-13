@@ -4,7 +4,8 @@
   変数:
   - spotForm: SpotForm。新規は比較対象が有効、編集は現在の値、検証エラーの再表示は入力した値（型の不一致の値を含む）
   - spotId:   編集のときだけ。送信先（POST /spots/{id}）と削除の操作に使う。なければ新規（POST /spots）
-  - spotName: 編集のときだけ。削除の確認ダイアログに出す保存済みの名前
+  - spotName: 編集のときだけ。削除の確認ダイアログに出す保存済みの名前。ないとき（保存先の障害の再表示）は削除の操作を出さない
+  - saveFailed: 保存先の障害で保存できなかったときだけ true。フォームの先頭に「保存できませんでした」を出す（要件 1.8）
   - spotTypes: 種別の選択肢（SpotType の3つ。要件 1.4）
   画面の作り:
   - 各項目は th:field で値とエラーの拒否値を戻す。エラーは項目の直後に出す
@@ -23,6 +24,7 @@
     <h1 th:text="${spotId == null} ? #{spots.form.new.title} : #{spots.form.edit.title}">釣り場の新規登録</h1>
     <form id="spot-form" class="spot-form" method="post" th:object="${spotForm}"
           th:action="${spotId == null} ? @{/spots} : @{/spots/{id}(id=${spotId})}" novalidate>
+        <p th:if="${saveFailed}" class="form-errors-summary" role="alert" th:text="#{spots.save.failed}">保存できませんでした。</p>
         <p th:if="${#fields.hasErrors('*')}" class="form-errors-summary" role="alert" th:text="#{spots.form.errors.summary}">入力に誤りがあります。</p>
 
         <div class="form-field">
@@ -86,7 +88,7 @@
             <a th:href="@{/spots}" th:text="#{spots.form.cancel}">一覧へ戻る</a>
         </div>
     </form>
-    <p th:if="${spotId != null}" class="form-delete">
+    <p th:if="${spotId != null and spotName != null}" class="form-delete">
         <button th:replace="~{spots/fragments/delete-button :: delete-button(spotId=${spotId}, spotName=${spotName})}"></button>
     </p>
 </main>
