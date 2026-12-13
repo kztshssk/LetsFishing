@@ -98,7 +98,7 @@
   - `@WebMvcTest` で、切り替えの部分 HTML、削除の `HX-Redirect`、対象がないときの応答を確かめられる
   - _Requirements: 4.5, 5.4, 6.1, 6.2, 6.3, 6.4_
 
-- [ ] 4.4 登録・編集フォームの表示と入力の検証を作る
+- [x] 4.4 登録・編集フォームの表示と入力の検証を作る
   - 新規と編集で共通のフォーム（名前、緯度・経度、種別の3つの選択肢、方位と説明・例、メモ、比較対象、観測地点コード）を作る。新規の比較対象の初期値は有効、編集は現在の値を入れる
   - 名前と観測地点コードの前後の空白を `strip()` で除き、空を未入力にする。文字数はコードポイントで数える
   - 入力の誤りがあるときも名前の使用可否をユースケースに問い合わせ、重複を含むすべての項目のエラーを 422 で、入力した値（緯度・経度・方位を含む）を保ったまま表示する。緯度・経度のエラーは地図の近くにまとめて出す
@@ -195,3 +195,4 @@
 - 4.1: SpotPersistenceAdapter は @Component で自分を Bean にしている。5.1 の SpotsConfig で SpotRepository の Bean を二重に定義しない。Boot 4 の @DataJpaTest は `spring-boot-starter-data-jpa-test`（追加済み）。Hibernate が一意制約の違反を WARN で記録する（アダプタ自身はログを出さない）
 - 4.2: コントローラーを足すとアプリ全体の起動にユースケースの Bean が要るため、SpotsConfig（FindSpotsUseCase と ManageSpotsUseCase の Bean）を 5.1 から前倒しで作った。タスクの並びの見落とし
 - 4.3: SpotWebExceptionHandler は `@Order(HIGHEST_PRECEDENCE)`、`assignableTypes = {SpotListController.class}`（4.4 で SpotFormController を足す）。削除の操作は `spots/fragments/delete-button :: delete-button(spotId, spotName)` を再利用する。core の課題: モジュールのアドバイスがないコントローラーでは MethodArgumentTypeMismatchException が共通のハンドラで 500 になる（将来 core で 400 にするか検討）
+- 4.4: POST の保存成功の分岐は UnsupportedOperationException の仮置き（4.5 で SpotForm.toDraft() を使って置き換える）。緯度・経度・方位は type=text（inputmode 付き）にして不正な値も再表示する。地図の div は data-latitude-input / data-longitude-input / data-bearing-input を持つ（6.2 で使う）

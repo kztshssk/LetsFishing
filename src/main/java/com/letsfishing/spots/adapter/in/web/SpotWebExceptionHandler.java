@@ -26,7 +26,7 @@ import org.springframework.web.servlet.ModelAndView;
  * <p>core の {@code GlobalExceptionHandler}（最も低い優先度）より先に働くよう、最も高い優先度にする。対象のコントローラーは
  * {@code assignableTypes} に並べる。
  */
-@ControllerAdvice(assignableTypes = {SpotListController.class})
+@ControllerAdvice(assignableTypes = {SpotFormController.class, SpotListController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 class SpotWebExceptionHandler {
 

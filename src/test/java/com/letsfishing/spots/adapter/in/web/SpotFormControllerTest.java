@@ -1,0 +1,344 @@
+package com.letsfishing.spots.adapter.in.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+import com.letsfishing.core.Coordinates;
+import com.letsfishing.core.config.CoreConfig;
+import com.letsfishing.spots.FindSpotsUseCase;
+import com.letsfishing.spots.ManageSpotsUseCase;
+import com.letsfishing.spots.SpotId;
+import com.letsfishing.spots.SpotType;
+import com.letsfishing.spots.SpotView;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MockMvcTester.MockMvcRequestBuilder;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+/**
+ * 新規・編集のフォームの表示と入力の検証（要件 1.4、1.5、2.1〜2.9、3.2、5.1、5.4）。保存の成功と保存の失敗はタスク 4.5 で確かめる。地図の動き（Leaflet）は E2E
+ * テストで確かめる。
+ */
+@WebMvcTest(SpotFormController.class)
+@Import(CoreConfig.class)
+class SpotFormControllerTest {
+
+    static final UUID ID_A = UUID.fromString("00000000-0000-0000-0000-00000000000a");
+
+    static final String BEARING_HELP = "岸から海へ向かう方向です。北を0°とし、時計回りに数えます（例: 南に開けた海岸は180°）";
+
+    @Autowired
+    MockMvcTester mvc;
+
+    @MockitoBean
+    FindSpotsUseCase findSpots;
+
+    @MockitoBean
+    ManageSpotsUseCase manageSpots;
+
+    @BeforeEach
+    void 名前は既定で使える() {
+        given(manageSpots.isNameAvailable(any(), any())).willReturn(true);
+    }
+
+    // --- 表示 ---
+
+    @Test
+    void 新規のフォームは種別の3つの選択肢と有効な比較対象と方位の説明を出す() {
+        MvcTestResult result = mvc.get().uri("/spots/new").exchange();
+
+        assertThat(result).hasStatusOk();
+        String html = body(result);
+        assertThat(html)
+                .contains("action=\"/spots\"")
+                .contains("method=\"post\"")
+                .contains("<option value=\"BREAKWATER\">堤防</option>")
+                .contains("<option value=\"ROCKY\">磯</option>")
+                .contains("<option value=\"SURF\">サーフ</option>")
+                .contains(BEARING_HELP)
+                .contains("id=\"spot-form-map\"")
+                .doesNotContain("class=\"spot-delete\"");
+        assertThat(countOccurrences(html, "<option value=\"")).isEqualTo(3);
+        assertThat(html)
+                .containsPattern("<input type=\"checkbox\" id=\"comparisonTarget1\" name=\"comparisonTarget\""
+                        + " value=\"true\" checked=\"checked\"");
+    }
+
+    @Test
+    void 編集のフォームは現在の値を入れて編集の送信先と削除の操作を出す() {
+        given(findSpots.findById(new SpotId(ID_A)))
+                .willReturn(Optional.of(new SpotView(
+                        new SpotId(ID_A),
+                        "城ヶ島の磯",
+                        new Coordinates(35.134567, 139.612345),
+                        SpotType.ROCKY,
+                        225,
+                        "南西のうねりに注意",
+                        false,
+                        "QS")));
+
+        MvcTestResult result = mvc.get().uri("/spots/{id}/edit", ID_A).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(body(result))
+                .contains("action=\"/spots/" + ID_A + "\"")
+                .contains("value=\"城ヶ島の磯\"")
+                .contains("value=\"35.134567\"")
+                .contains("value=\"139.612345\"")
+                .contains("<option value=\"ROCKY\" selected=\"selected\">磯</option>")
+                .contains("value=\"225\"")
+                .contains(">南西のうねりに注意</textarea>")
+                .contains("value=\"QS\"")
+                .doesNotContain("checked=\"checked\"")
+                .contains("hx-delete=\"/spots/" + ID_A + "\"")
+                .contains("「城ヶ島の磯」を削除します。よろしいですか？");
+    }
+
+    @Test
+    void 存在しない釣り場の編集は見つからない旨と一覧への導線を404で出す() {
+        given(findSpots.findById(new SpotId(ID_A))).willReturn(Optional.empty());
+
+        MvcTestResult result = mvc.get().uri("/spots/{id}/edit", ID_A).exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(body(result)).contains("釣り場が見つかりません").contains("href=\"/spots\"");
+    }
+
+    @Test
+    void 識別子が読めない編集も404で見つからない旨を出す() {
+        MvcTestResult result = mvc.get().uri("/spots/not-a-uuid/edit").exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(body(result)).contains("釣り場が見つかりません").contains("href=\"/spots\"");
+    }
+
+    // --- 入力の検証 ---
+
+    @Test
+    void 複数の項目の誤りをすべて422で示し入力した値を残す() {
+        MvcTestResult result = post("/spots")
+                .param("name", "　 ")
+                .param("latitude", "")
+                .param("longitude", "")
+                .param("type", "")
+                .param("seawardBearingDeg", "400")
+                .param("memo", "あ".repeat(1001))
+                .param("tideStationCode", "a-")
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(body(result))
+                .contains("名前を入力してください")
+                .contains("地図で位置を指定してください")
+                .contains("種別を選んでください")
+                .contains("海側の方位は0〜359の整数で入力してください")
+                .contains("メモは1000文字以内で入力してください")
+                .contains("観測地点コードは英数字2文字で入力してください")
+                .contains("value=\"400\"")
+                .contains(">" + "あ".repeat(1001) + "</textarea>")
+                .contains("value=\"a-\"");
+        verify(manageSpots, never()).register(any());
+        // 名前が未入力なら重複を問い合わせない
+        verify(manageSpots, never()).isNameAvailable(any(), any());
+    }
+
+    @Test
+    void 位置が両方ないときのエラーは地図の近くに1つだけ出す() {
+        MvcTestResult result =
+                validPost("/spots", "latitude", "", "longitude", "").exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+        String html = body(result);
+        assertThat(countOccurrences(html, "地図で位置を指定してください")).isEqualTo(1);
+        assertThat(html).containsSubsequence("id=\"spot-form-map\"", "id=\"location-errors\"", "地図で位置を指定してください");
+    }
+
+    @Test
+    void 整数でない方位は方位欄のエラーにして入力した値を残す() {
+        MvcTestResult result = validPost("/spots", "seawardBearingDeg", "12.5").exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(body(result))
+                .contains("海側の方位は0〜359の整数で入力してください")
+                .contains("value=\"12.5\"")
+                .contains("value=\"35.1\"")
+                .contains("value=\"139.6\"");
+    }
+
+    @Test
+    void 種別にない値は種別欄のエラーにする() {
+        MvcTestResult result = validPost("/spots", "type", "boat").exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(body(result)).contains("種別を選んでください");
+    }
+
+    @Test
+    void 日本周辺の外の緯度は範囲外のエラーにする() {
+        MvcTestResult result = validPost("/spots", "latitude", "19.9").exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(body(result))
+                .contains("日本周辺（緯度20〜46度、経度122〜154度）の位置を指定してください")
+                .contains("value=\"19.9\"");
+    }
+
+    @Test
+    void 数値でない経度は位置のエラーにして入力した値を残す() {
+        MvcTestResult result = validPost("/spots", "longitude", "abc").exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(body(result)).contains("位置は数値で指定してください").contains("value=\"abc\"");
+    }
+
+    @Test
+    void 名前の重複とほかの項目の誤りを同時に422で示す() {
+        given(manageSpots.isNameAvailable("相模湾の堤防", null)).willReturn(false);
+
+        MvcTestResult result = validPost("/spots", "name", "　相模湾の堤防 ", "seawardBearingDeg", "-1")
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(body(result))
+                .contains("同じ名前の釣り場がすでにあります")
+                .contains("海側の方位は0〜359の整数で入力してください")
+                .contains("value=\"相模湾の堤防\"");
+        verify(manageSpots).isNameAvailable("相模湾の堤防", null);
+    }
+
+    @Test
+    void 編集の検証エラーでは自分自身を除いて重複を問い合わせ編集の送信先で再表示する() {
+        given(findSpots.findById(new SpotId(ID_A)))
+                .willReturn(Optional.of(new SpotView(
+                        new SpotId(ID_A),
+                        "城ヶ島の磯",
+                        new Coordinates(35.1, 139.6),
+                        SpotType.ROCKY,
+                        225,
+                        null,
+                        true,
+                        null)));
+        given(manageSpots.isNameAvailable(eq("城ヶ島の磯"), eq(new SpotId(ID_A)))).willReturn(true);
+
+        MvcTestResult result = validPost("/spots/" + ID_A, "name", "城ヶ島の磯", "seawardBearingDeg", "360")
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(body(result))
+                .contains("action=\"/spots/" + ID_A + "\"")
+                .contains("海側の方位は0〜359の整数で入力してください")
+                .doesNotContain("同じ名前の釣り場がすでにあります")
+                .contains("hx-delete=\"/spots/" + ID_A + "\"");
+        verify(manageSpots).isNameAvailable("城ヶ島の磯", new SpotId(ID_A));
+        verify(manageSpots, never()).update(any(), any());
+    }
+
+    @Test
+    void 名前は絵文字を含めコードポイントで50文字まで受け付け51文字はエラーにする() {
+        String emoji = "🐟"; // 魚の絵文字（UTF-16 では2単位）
+
+        MvcTestResult ok = validPost("/spots", "name", emoji.repeat(50), "seawardBearingDeg", "x")
+                .exchange();
+        MvcTestResult tooLong = validPost("/spots", "name", emoji.repeat(51), "seawardBearingDeg", "x")
+                .exchange();
+
+        assertThat(body(ok)).doesNotContain("名前は50文字以内で入力してください");
+        assertThat(body(tooLong)).contains("名前は50文字以内で入力してください");
+    }
+
+    @Test
+    void 名前の前後の全角スペースを除いてから文字数を数える() {
+        MvcTestResult result = validPost("/spots", "name", "　" + "あ".repeat(50) + "　", "seawardBearingDeg", "x")
+                .exchange();
+
+        assertThat(body(result)).doesNotContain("名前は50文字以内で入力してください").contains("value=\"" + "あ".repeat(50) + "\"");
+        verify(manageSpots).isNameAvailable("あ".repeat(50), null);
+    }
+
+    @Test
+    void 観測地点コードの前後の空白を除いて形式を確かめ空白だけなら未入力にする() {
+        MvcTestResult trimmed = validPost("/spots", "tideStationCode", "　qs ", "seawardBearingDeg", "x")
+                .exchange();
+        MvcTestResult blank = validPost("/spots", "tideStationCode", "　", "seawardBearingDeg", "x")
+                .exchange();
+
+        assertThat(body(trimmed)).doesNotContain("観測地点コードは英数字2文字で入力してください").contains("value=\"qs\"");
+        assertThat(body(blank)).doesNotContain("観測地点コードは英数字2文字で入力してください");
+    }
+
+    @Test
+    void メモは1000文字まで受け付ける() {
+        MvcTestResult result = validPost("/spots", "memo", "あ".repeat(1000), "seawardBearingDeg", "x")
+                .exchange();
+
+        assertThat(body(result)).doesNotContain("メモは1000文字以内で入力してください");
+    }
+
+    @Test
+    void チェックを外した比較対象は再表示でも外れたままにする() {
+        MvcTestResult result = post("/spots")
+                .param("name", "相模湾の堤防")
+                .param("latitude", "35.1")
+                .param("longitude", "139.6")
+                .param("type", "BREAKWATER")
+                .param("seawardBearingDeg", "x")
+                .param("_comparisonTarget", "on")
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(body(result)).doesNotContain("checked=\"checked\"");
+    }
+
+    // --- 補助 ---
+
+    /** 正しい値をそろえた要求。overrides（項目名と値の組）で一部の項目を置き換えて誤りにする。 */
+    private MockMvcRequestBuilder validPost(String uri, String... overrides) {
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("name", "相模湾の堤防");
+        params.put("latitude", "35.1");
+        params.put("longitude", "139.6");
+        params.put("type", "BREAKWATER");
+        params.put("seawardBearingDeg", "180");
+        params.put("comparisonTarget", "true");
+        params.put("_comparisonTarget", "on");
+        for (int i = 0; i < overrides.length; i += 2) {
+            params.put(overrides[i], overrides[i + 1]);
+        }
+        MockMvcRequestBuilder builder = post(uri);
+        params.forEach((name, value) -> builder.param(name, value));
+        return builder;
+    }
+
+    private MockMvcRequestBuilder post(String uri) {
+        return mvc.post().uri(uri);
+    }
+
+    private static String body(MvcTestResult result) {
+        return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private static int countOccurrences(String text, String part) {
+        int count = 0;
+        int from = 0;
+        while ((from = text.indexOf(part, from)) >= 0) {
+            count++;
+            from += part.length();
+        }
+        return count;
+    }
+}
