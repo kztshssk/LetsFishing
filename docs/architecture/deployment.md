@@ -7,7 +7,8 @@
 ```mermaid
 flowchart TB
   subgraph pr["プルリクエスト"]
-    pr1["テスト<br/>./gradlew build（Testcontainers を含む）"] --> pr2["CDK の差分確認<br/>cdk diff"]
+    pr1["テスト<br/>./gradlew build（Testcontainers を含む）"] --> pr3["E2E テスト<br/>./gradlew e2eTest（Playwright）"]
+    pr3 --> pr2["CDK の差分確認<br/>cdk diff"]
   end
 
   subgraph main["main へのマージ"]
@@ -22,6 +23,7 @@ flowchart TB
 ```
 
 - GitHub Actions から AWS へは OIDC で IAM ロールを引き受ける。アクセスキーは発行しない
+- E2E テストはプルリクエストのたびに実行し、失敗したらマージしない（[ADR-0017](../adr/0017-playwright-e2e-for-map-ui.md)）
 - 手動で戻すときは、前のコミット SHA を指定して `workflow_dispatch` で再実行する
 
 ## ローリング更新

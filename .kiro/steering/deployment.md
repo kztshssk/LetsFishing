@@ -3,7 +3,7 @@
 [目的: 少人数向けのアプリを、低コストで、同じ手順を繰り返せる形で AWS に出す]
 
 > 新規プロジェクトのため、ここに書くのは採用予定の方針。インフラのコードを書き始めたら実態と同期する。
-> 判断の理由・比較した案・見直す条件は ADR を正本とする（[ADR-0010](../../docs/adr/0010-ecs-fargate.md)、[ADR-0011](../../docs/adr/0011-rds-postgresql-single-az.md)、[ADR-0012](../../docs/adr/0012-no-nat-gateway.md)、[ADR-0013](../../docs/adr/0013-cloudfront-default-domain-vpc-origin.md)、[ADR-0014](../../docs/adr/0014-no-staging-environment.md)、[ADR-0016](../../docs/adr/0016-flyway-backward-compatible-migration.md)）。判断を変えるときは、先に ADR を書いてからこのファイルを同期する。
+> 判断の理由・比較した案・見直す条件は ADR を正本とする（[ADR-0010](../../docs/adr/0010-ecs-fargate.md)、[ADR-0011](../../docs/adr/0011-rds-postgresql-single-az.md)、[ADR-0012](../../docs/adr/0012-no-nat-gateway.md)、[ADR-0013](../../docs/adr/0013-cloudfront-default-domain-vpc-origin.md)、[ADR-0014](../../docs/adr/0014-no-staging-environment.md)、[ADR-0016](../../docs/adr/0016-flyway-backward-compatible-migration.md)、[ADR-0017](../../docs/adr/0017-playwright-e2e-for-map-ui.md)）。判断を変えるときは、先に ADR を書いてからこのファイルを同期する。
 
 ## 基本の考え方
 
@@ -48,9 +48,11 @@
 ## CI/CD の流れ
 
 ```
-プルリクエスト: テスト（./gradlew build）→ CDK の差分確認（cdk diff）
+プルリクエスト: テスト（./gradlew build）→ E2E テスト（./gradlew e2eTest）→ CDK の差分確認（cdk diff）
 main へのマージ: テスト → イメージのビルド → ECR へ push → cdk deploy → 稼働確認
 ```
+
+- **E2E テスト**: プルリクエストのたびに実行し、失敗したらマージしない。ランナーには Docker（Testcontainers）と Playwright のブラウザ（Chromium）が必要。ブラウザは Playwright の CLI で取得し、時間を短くするためにキャッシュする（ADR-0017）
 
 - **AWS への認証**: GitHub Actions から OIDC で IAM ロールを引き受ける。アクセスキーは発行しない。ロールの権限はデプロイに必要な範囲に絞る
 - **イメージ**: `./gradlew bootBuildImage` で ARM64 のイメージを作る。タグは Git のコミット SHA にし、ECR ではタグの上書きを禁止する

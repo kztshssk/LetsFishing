@@ -39,3 +39,4 @@
 | [0014](0014-no-staging-environment.md) | 検証環境を置かない | 採用（実装前） | deployment.md |
 | [0015](0015-no-authentication.md) | 認証を設けない | 採用（実装前） | tech.md、product.md |
 | [0016](0016-flyway-backward-compatible-migration.md) | Flyway を起動時に実行し、マイグレーションを後方互換にする | 採用（実装前） | deployment.md |
+| [0017](0017-playwright-e2e-for-map-ui.md) | 地図の操作を Playwright for Java の E2E テストで検証する | 採用（実装前） | tech.md、deployment.md |
