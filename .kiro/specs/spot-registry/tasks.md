@@ -60,7 +60,7 @@
   - 境界値（緯度 20・46、経度 122・154、名前 50・51 文字、メモ 1000・1001 文字）、全角スペースの除去、英大文字への揃え、復元では範囲外も読めることを単体テストで確かめられる
   - _Requirements: 1.7, 2.1, 2.4, 2.6, 2.7, 2.8, 2.10, 3.1, 4.1_
 
-- [ ] 3.3 保存先の出力 port と読み取りのユースケースを作る
+- [x] 3.3 保存先の出力 port と読み取りのユースケースを作る
   - 釣り場の保存先の出力 port を design の契約どおりに定義し、テスト用のメモリ上のフェイクを用意する
   - 全件を名前順で返す、比較対象だけを同じ順で返す、識別子で1件を返す（なければ「該当なし」）読み取りのユースケースを実装する
   - フェイクを使った単体テストで、並び順、比較対象の絞り込み、該当なしの返し方、返したリストを変更できないことを確かめられる
@@ -189,3 +189,4 @@
 - 2.3: 共通の例外ハンドラは `@Order(LOWEST_PRECEDENCE)` で `Exception` を受ける。モジュールの `@ControllerAdvice`（spots の例外ハンドラなど）には、より高い優先度の `@Order` を明示しないと順位が同じになり、どちらが働くか決まらない。`ErrorResponse` を実装しない MVC の例外（MethodArgumentTypeMismatchException など）は、モジュール側で扱わないと 500 になる。404/5xx の画面は MockMvc では検証できないので、ErrorPagesTest（RANDOM_PORT + Testcontainers）で確かめる
 - 3.1: Modulith 2.1.3 では、型に @NamedInterface を付けても直下のほかの型は名前なしのインターフェースとして公開されたまま残る。境界は 5.1 の ModularityTest（allowedDependencies の明示と spots::query だけへの依存）で守る。`asJavaClasses()` は型を重複して返すので distinct() する
 - 3.2: 永続化アダプタは `Spot.restore(UUID id, String name, double latitude, double longitude, String spotType, int seawardBearingDeg, @Nullable String memo, boolean comparisonTarget, @Nullable String tideStationCode)` で復元する（業務ルールは再検査しない）。jMolecules の DDD 注釈は依存に入っていないので使っていない
+- 3.3: テスト用のフェイク `InMemorySpotRepository`（spots.application のテストパッケージ、package-private）は入れた順を保ち、別の識別子で同じ名前を save すると DuplicateSpotNameException を投げる。`with(Spot...)` で検査なしに前提のデータを入れられる
