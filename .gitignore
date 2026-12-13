@@ -14,3 +14,7 @@ Thumbs.db
 
 # スキルの導入元（.claude/skills からリンクしている。中身は .claude/skills で管理する）
 .agents/
+
+# Gradle の出力
+.gradle/
+build/

@@ -1,7 +1,7 @@
 # 実装計画
 
 - [ ] 1. 基盤: プロジェクト、ローカル環境、テストの土台
-- [ ] 1.1 Gradle プロジェクトの骨格とビルドの設定を作る
+- [x] 1.1 Gradle プロジェクトの骨格とビルドの設定を作る
   - Gradle Wrapper、Kotlin DSL のビルド、Java 25 の toolchain、Spring Boot 4.1.x と Spring Modulith 2.1.x の依存を用意する
   - 画面（Thymeleaf、htmx と Leaflet の WebJars、`webjars-locator-lite`）、永続化（Spring Data JPA、Flyway、PostgreSQL）、検証、Actuator、jMolecules、テスト（JUnit 5、AssertJ、Testcontainers、ArchUnit）の依存を入れる。Spring Security は入れない
   - Spotless（palantir-java-format、使っていない import の削除、ワイルドカード import の禁止）を設定する
@@ -170,3 +170,7 @@
   - 削除の確認を取り消すと何も変わらず、同意すると一覧と地図から消えることを確かめる
   - `./gradlew e2eTest` でこれらのテストが通る
   - _Requirements: 4.2, 4.3, 4.5, 6.1, 6.2, 6.3_
+
+## Implementation Notes
+- 1.1: core.filemode=false のため、gradlew はコミット時に `git add --chmod=+x` で実行ビットを付ける。.gitattributes は `* text=auto eol=lf`（Spotless が Windows で CRLF を期待しないように）
+- 1.1: 版は Spring Boot 4.1.3、Modulith 2.1.3、Testcontainers 2.0.5（モジュール名は testcontainers-postgresql）、JUnit Jupiter 6.0.3。spring-boot-testcontainers を追加済み（@ServiceConnection 用）
