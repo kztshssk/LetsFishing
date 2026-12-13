@@ -66,7 +66,7 @@
   - フェイクを使った単体テストで、並び順、比較対象の絞り込み、該当なしの返し方、返したリストを変更できないことを確かめられる
   - _Requirements: 4.1, 7.1, 7.2, 7.3, 7.4, 7.7_
 
-- [ ] 3.4 書き込みのユースケースを作る
+- [x] 3.4 書き込みのユースケースを作る
   - 登録・編集・比較対象の切り替え・削除と、名前の使用可否の判定を、1回の呼び出しを1つのトランザクションとして実装する
   - 名前の重複（編集では自分を除く）を業務例外にし、存在しない識別子の編集・切り替え・削除を「見つからない」業務例外にする
   - メモが空白だけなら未入力、観測地点コードが空なら上書きの解除として保存する
@@ -190,3 +190,4 @@
 - 3.1: Modulith 2.1.3 では、型に @NamedInterface を付けても直下のほかの型は名前なしのインターフェースとして公開されたまま残る。境界は 5.1 の ModularityTest（allowedDependencies の明示と spots::query だけへの依存）で守る。`asJavaClasses()` は型を重複して返すので distinct() する
 - 3.2: 永続化アダプタは `Spot.restore(UUID id, String name, double latitude, double longitude, String spotType, int seawardBearingDeg, @Nullable String memo, boolean comparisonTarget, @Nullable String tideStationCode)` で復元する（業務ルールは再検査しない）。jMolecules の DDD 注釈は依存に入っていないので使っていない
 - 3.3: テスト用のフェイク `InMemorySpotRepository`（spots.application のテストパッケージ、package-private）は入れた順を保ち、別の識別子で同じ名前を save すると DuplicateSpotNameException を投げる。`with(Spot...)` で検査なしに前提のデータを入れられる
+- 3.4: ManageSpotsService はクラスに jakarta の @Transactional（final にしない）。isNameAvailable は null/空白で true、長すぎる名前でも例外にしない（フォームの 422 の再表示から呼ぶため）

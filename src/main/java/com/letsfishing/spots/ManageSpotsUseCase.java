@@ -42,6 +42,11 @@ public interface ManageSpotsUseCase {
      */
     void delete(SpotId id);
 
-    /** 前後の空白を除いた名前が、excluding 以外の釣り場で使われていなければ true。 */
+    /**
+     * 前後の空白を除いた名前が、excluding 以外の釣り場で使われていなければ true。
+     *
+     * <p>入力の誤りがあるフォームからも呼ばれるため、例外を投げない。null や空白だけの名前は true（空の名前は入力の検証でエラーになる）、
+     * 上限を超える長さの名前も使われているかどうかだけを判定する。
+     */
     boolean isNameAvailable(String name, @Nullable SpotId excluding);
 }
