@@ -16,7 +16,7 @@
   - 空の DB で `./gradlew bootRun` すると釣り場テーブルができ、アプリを止めて再び起動してもテーブルとデータが残る
   - _Requirements: 8.5, 8.6_
 
-- [ ] 1.3 テストの土台と規約の検査を用意する
+- [x] 1.3 テストの土台と規約の検査を用意する
   - Testcontainers の PostgreSQL 17 をサービス接続として使う共通のテスト設定を用意する
   - `core` を開いたモジュール、`spots` を `core` だけに依存するモジュールとして宣言する
   - Spring Modulith の検証と、jMolecules + ArchUnit によるヘキサゴナルの向き、`domain` と `application` が Spring・JPA に依存しないこと、他モジュールの型を `adapter/out/<モジュール名>` だけで使うことの検査を書く
@@ -175,3 +175,4 @@
 - 1.1: core.filemode=false のため、gradlew はコミット時に `git add --chmod=+x` で実行ビットを付ける。.gitattributes は `* text=auto eol=lf`（Spotless が Windows で CRLF を期待しないように）
 - 1.1: 版は Spring Boot 4.1.3、Modulith 2.1.3、Testcontainers 2.0.5（モジュール名は testcontainers-postgresql）、JUnit Jupiter 6.0.3。spring-boot-testcontainers を追加済み（@ServiceConnection 用）
 - 1.2: ローカルの DB は compose.yaml（postgres:17.12、127.0.0.1:5432 固定、ボリューム postgres-data）。本番の DB 接続は環境変数 DB_URL / DB_USERNAME / DB_PASSWORD（CDK のタスク定義で合わせる）
+- 1.3: Testcontainers 2.0.5 は `org.testcontainers.postgresql.PostgreSQLContainer`（ジェネリクスなし）。ArchUnit の規約は allowEmptyShould(true) なので、クラスが増えるまで空で通る。モジュール間の規約は「他モジュールの型は adapter.out.<他モジュール名> だけ」で、config からの参照も違反になる（spot-comparison で注意）
