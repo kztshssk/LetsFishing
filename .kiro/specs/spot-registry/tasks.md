@@ -53,7 +53,7 @@
   - 種別が3つの識別子と日本語の表記を持つことと、識別子の文字列の読み取りを単体テストで確かめられる
   - _Requirements: 1.4, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6_
 
-- [ ] 3.2 釣り場の集約と値オブジェクトを作る
+- [x] 3.2 釣り場の集約と値オブジェクトを作る
   - 名前（全角を含む前後の空白を除き、コードポイントで 1〜50 文字）、海側の方位（0〜359）、観測地点コード（英数字 2 文字を英大文字に揃え、実在は確かめない）を値オブジェクトにする
   - 登録・編集では業務ルール（日本周辺の範囲、メモ 1000 文字以下を含む）を検査し、DB からの復元では構造上の制約だけを検査する2つの生成の経路を作る
   - 名前順（日本語の照合、同じ名前は識別子の順）の比較を作る
@@ -188,3 +188,4 @@
 - 2.2: Spring Boot 4 の `@WebMvcTest`/MockMvc は `spring-boot-starter-webmvc-test` にある（追加済み）。スクリプトのない画面はレイアウトの第3引数に `~{}` を渡す。htmx-setup.js の読み込みは 2.3 でレイアウトに足す
 - 2.3: 共通の例外ハンドラは `@Order(LOWEST_PRECEDENCE)` で `Exception` を受ける。モジュールの `@ControllerAdvice`（spots の例外ハンドラなど）には、より高い優先度の `@Order` を明示しないと順位が同じになり、どちらが働くか決まらない。`ErrorResponse` を実装しない MVC の例外（MethodArgumentTypeMismatchException など）は、モジュール側で扱わないと 500 になる。404/5xx の画面は MockMvc では検証できないので、ErrorPagesTest（RANDOM_PORT + Testcontainers）で確かめる
 - 3.1: Modulith 2.1.3 では、型に @NamedInterface を付けても直下のほかの型は名前なしのインターフェースとして公開されたまま残る。境界は 5.1 の ModularityTest（allowedDependencies の明示と spots::query だけへの依存）で守る。`asJavaClasses()` は型を重複して返すので distinct() する
+- 3.2: 永続化アダプタは `Spot.restore(UUID id, String name, double latitude, double longitude, String spotType, int seawardBearingDeg, @Nullable String memo, boolean comparisonTarget, @Nullable String tideStationCode)` で復元する（業務ルールは再検査しない）。jMolecules の DDD 注釈は依存に入っていないので使っていない
