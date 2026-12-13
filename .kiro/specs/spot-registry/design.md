@@ -39,6 +39,8 @@
 - `spots` → `core`（`@ApplicationModule(allowedDependencies = "core")`）
 - `core` → なし（機能モジュールに依存しない）
 - 後続のモジュール → `spots::query` だけ（例: spot-comparison の `package-info.java` は `allowedDependencies = {"core", "spots::query"}`）。`ManageSpotsUseCase` などへの依存は Spring Modulith の `verify()` で違反になる
+  - ただし Spring Modulith 2.1 では、名前付きでない直下の型（`ManageSpotsUseCase` など）は「名前なしのインターフェース」として公開されたまま残る（タスク 3.1 で確認）。`allowedDependencies` を宣言しないモジュールや `"spots"` と宣言したモジュールからは、書き込み側にも依存できてしまう
+  - そのため `ModularityTest` で、`core` 以外のすべてのモジュールが `allowedDependencies` を明示していること、`spots` への依存を宣言するなら `spots::query` だけであることを確かめる
 - `spots` の `domain` と `application` → 公開 API、`core` の素の値、JDK、SLF4J、JSpecify、`jakarta.transaction.Transactional`、jMolecules の注釈
 - `spots` のアダプタ → Spring、JPA、Thymeleaf、Jackson
 - ブラウザ → 同じオリジンの WebJars（htmx、Leaflet）と、OSM のタイルサーバー（`tile.openstreetmap.org`）

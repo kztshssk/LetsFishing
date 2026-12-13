@@ -47,7 +47,7 @@
   - _Requirements: 8.9_
 
 - [ ] 3. spots の公開 API、ドメイン、ユースケース
-- [ ] 3.1 spots の公開 API を定義する
+- [x] 3.1 spots の公開 API を定義する
   - 読み取りと書き込みの入力 port、識別子、種別（`breakwater`・`rocky`・`surf` と日本語の表記）、読み取り結果、登録・編集の入力、入力の上限と範囲の定数、業務例外（見つからない、名前の重複）、保存先の障害の例外を、design の契約どおりに定義する
   - 読み取りの入力 port、読み取り結果、識別子、種別を名前付きインターフェース `query` に含める
   - 種別が3つの識別子と日本語の表記を持つことと、識別子の文字列の読み取りを単体テストで確かめられる
@@ -117,6 +117,7 @@
 - [ ] 5.1 spots を組み立て、アプリとして動かす
   - 読み取りと書き込みのユースケースを Bean として生成し、永続化アダプタを出力 port に結び付け、ナビゲーションに「釣り場」を登録する
   - 名前付きインターフェース `query` に含まれる型が読み取りの入力 port・読み取り結果・識別子・種別の4つだけであることを、モジュールの検査に加える
+  - `core` 以外のすべてのモジュールが `allowedDependencies` を明示し、`spots` への依存は `spots::query` だけであることを、モジュールの検査に加える（名前なしの直下の型が公開されたまま残るため）
   - アプリ全体を起動するテストで、一覧・新規・編集の各画面に共通のヘッダー（釣り場へのリンク）と3つの出典が出ることを確かめる
   - `./gradlew bootRun` で、ブラウザから釣り場を登録・編集・削除でき、規約の検査を含む `./gradlew test` がすべて通る
   - _Depends: 2.2, 4.1, 4.5_
@@ -186,3 +187,4 @@
 - 1.3: Testcontainers 2.0.5 は `org.testcontainers.postgresql.PostgreSQLContainer`（ジェネリクスなし）。ArchUnit の規約は allowEmptyShould(true) なので、クラスが増えるまで空で通る。モジュール間の規約は「他モジュールの型は adapter.out.<他モジュール名> だけ」で、config からの参照も違反になる（spot-comparison で注意）
 - 2.2: Spring Boot 4 の `@WebMvcTest`/MockMvc は `spring-boot-starter-webmvc-test` にある（追加済み）。スクリプトのない画面はレイアウトの第3引数に `~{}` を渡す。htmx-setup.js の読み込みは 2.3 でレイアウトに足す
 - 2.3: 共通の例外ハンドラは `@Order(LOWEST_PRECEDENCE)` で `Exception` を受ける。モジュールの `@ControllerAdvice`（spots の例外ハンドラなど）には、より高い優先度の `@Order` を明示しないと順位が同じになり、どちらが働くか決まらない。`ErrorResponse` を実装しない MVC の例外（MethodArgumentTypeMismatchException など）は、モジュール側で扱わないと 500 になる。404/5xx の画面は MockMvc では検証できないので、ErrorPagesTest（RANDOM_PORT + Testcontainers）で確かめる
+- 3.1: Modulith 2.1.3 では、型に @NamedInterface を付けても直下のほかの型は名前なしのインターフェースとして公開されたまま残る。境界は 5.1 の ModularityTest（allowedDependencies の明示と spots::query だけへの依存）で守る。`asJavaClasses()` は型を重複して返すので distinct() する
