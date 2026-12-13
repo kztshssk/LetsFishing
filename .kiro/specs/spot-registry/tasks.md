@@ -74,7 +74,7 @@
   - _Requirements: 1.6, 1.7, 2.2, 4.5, 5.3, 5.4, 5.5, 6.2, 6.4_
 
 - [ ] 4. spots のアダプタ
-- [ ] 4.1 (P) 釣り場の永続化アダプタを作る
+- [x] 4.1 (P) 釣り場の永続化アダプタを作る
   - JPA のエンティティとリポジトリで釣り場テーブルを読み書きし、出力 port を実装する。読み出した行は復元の経路でドメインに戻す
   - 保存は SQL をすぐに流し、名前の一意制約の違反を重複の業務例外に、その他の保存の失敗を保存先の障害の例外に変える
   - Testcontainers のテストで、空の DB へのマイグレーション、保存・上書き・削除・名前の存在確認（自分を除く）、同じ名前の2件目が重複の業務例外になること、アプリのコンテキストを2回起動しても保存した釣り場を読めることを確かめられる
@@ -191,3 +191,4 @@
 - 3.2: 永続化アダプタは `Spot.restore(UUID id, String name, double latitude, double longitude, String spotType, int seawardBearingDeg, @Nullable String memo, boolean comparisonTarget, @Nullable String tideStationCode)` で復元する（業務ルールは再検査しない）。jMolecules の DDD 注釈は依存に入っていないので使っていない
 - 3.3: テスト用のフェイク `InMemorySpotRepository`（spots.application のテストパッケージ、package-private）は入れた順を保ち、別の識別子で同じ名前を save すると DuplicateSpotNameException を投げる。`with(Spot...)` で検査なしに前提のデータを入れられる
 - 3.4: ManageSpotsService はクラスに jakarta の @Transactional（final にしない）。isNameAvailable は null/空白で true、長すぎる名前でも例外にしない（フォームの 422 の再表示から呼ぶため）
+- 4.1: SpotPersistenceAdapter は @Component で自分を Bean にしている。5.1 の SpotsConfig で SpotRepository の Bean を二重に定義しない。Boot 4 の @DataJpaTest は `spring-boot-starter-data-jpa-test`（追加済み）。Hibernate が一意制約の違反を WARN で記録する（アダプタ自身はログを出さない）
