@@ -185,6 +185,12 @@
 - **採用した案**: palantir-java-format。あわせて、使っていない import の削除、行末の空白の削除、ファイル末尾の改行を行う。ワイルドカード import は禁止する（structure.md）
 - **理由**: ラムダやメソッドチェーンの多い Spring のコードで読みやすい
 
+### 判断: モジュール構成の図を Documenter でコードから生成する（設計の承認後に追加）
+- **背景**: 基幹システムの規模では手書きの図がすぐ破綻するため、「アーキテクチャをコードとして管理する」型を本番の前に試す（2026-12-13 のユーザーの方針）
+- **採用した案**: Spring Modulith の `Documenter` で図と Canvas を `docs/architecture/generated/` に生成してコミットし、PlantUML で SVG に変換する。CI で生成し直して差分がないことを確かめる
+- **理由と比較**: ADR-0018 を正本とする
+- **確かめること**: Spring Modulith 2.1 の `Documenter` は PlantUML（C4 が既定）で出力する（context7 で確認）。出力先の変更方法と、Graphviz なしで SVG に変換できるかは実装時に確かめる
+
 ## 設計の統合（design-synthesis）
 
 ### 一般化

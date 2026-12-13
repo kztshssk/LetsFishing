@@ -49,6 +49,7 @@
 - 共通レイアウトのフラグメントの引数、`NavigationItem`、htmx の共通設定、エラーの部分 HTML の形を変えるとき — 画面を持つすべての後続の機能
 - `core` の共有の値（`Coordinates`、`BusinessException`、`AppTime`）を変えるとき — すべてのモジュール
 - 規約の検査のテスト（Modulith、ArchUnit のルール）を変えるとき — すべてのモジュール
+- アーキテクチャの図の生成（`./gradlew architectureDocs`、出力先 `docs/architecture/generated/`）を変えるとき — すべてのモジュールと deployment（CI の差分の確認。ADR-0018）
 - 静的ファイルのパス（`/css`、`/js`、`/webjars`）を変えるとき — deployment（CloudFront のキャッシュの対象）
 - E2E テストのタスク（`./gradlew e2eTest`）の名前や前提（ブラウザ、Docker）を変えるとき — deployment（CI のプルリクエストの手順。ADR-0017）
 
@@ -130,6 +131,7 @@ graph TB
 | 規約の検査 | Spring Modulith（test）、ArchUnit、jMolecules（hexagonal、archunit） | モジュールの依存とヘキサゴナルの向きの検査 | |
 | テスト | JUnit 5、AssertJ、Testcontainers 2.x（PostgreSQL）、Playwright for Java | 単体、永続化、Web、E2E | E2E は `./gradlew e2eTest` で別に実行する |
 | ビルド | Gradle 9（Kotlin DSL、Wrapper）、Spotless（palantir-java-format） | ビルドとフォーマット | |
+| アーキテクチャの図 | Spring Modulith の `Documenter`、PlantUML（SVG への変換） | モジュール間の依存の図と Canvas をコードから生成する | `./gradlew architectureDocs`。ADR-0018 |
 | 実行環境 | Spring Boot Actuator、Docker Compose（ローカル） | ヘルスチェック、ローカルの PostgreSQL の起動 | |
 
 版の選定の理由は `research.md` を参照する。
@@ -147,7 +149,8 @@ graph TB
 ├── gradle/wrapper/                # Gradle Wrapper
 ├── gradlew, gradlew.bat
 ├── .gitattributes                 # gradlew は LF、*.bat は CRLF に固定する
-└── compose.yaml                   # ローカルの PostgreSQL 17（名前付きボリュームでデータを残す）
+├── compose.yaml                   # ローカルの PostgreSQL 17（名前付きボリュームでデータを残す）
+└── docs/architecture/generated/   # Documenter の出力（.puml、.adoc）と変換した SVG。手で編集しない
 
 src/main/java/com/letsfishing/
 ├── LetsFishingApplication.java    # 起動クラス（@SpringBootApplication）
@@ -233,6 +236,7 @@ src/main/resources/
 
 src/test/java/com/letsfishing/
 ├── ModularityTest.java            # Spring Modulith の verify()、spots::query の構成
+├── ArchitectureDocumentationTest.java # Documenter で図と Canvas を生成する（architectureDocs タスクだけで実行）
 ├── HexagonalArchitectureTest.java # jMolecules + ArchUnit の規約
 ├── TestcontainersConfiguration.java # PostgreSQL 17 のコンテナ（@ServiceConnection）
 ├── core/web/CommonLayoutTest.java # ヘッダー、フッター、404、/ のリダイレクト、5xx
@@ -816,6 +820,11 @@ steering の error-handling.md に従う。この機能に固有の点だけを�
 - `SpotListControllerTest`（`@WebMvcTest`）: 名前順の一覧と日本語の種別、観測地点コードの表示（4.1）。0件の案内（4.4）。切り替えが部分 HTML を返す（4.5）。削除の `HX-Redirect` と、対象がないときの `notice=not-found`（6.2、6.4）。名前に `<script>` を含んでも、`data-spots` の中でエスケープされる
 - `CommonLayoutTest`（`@SpringBootTest` + MockMvc）: すべての画面のフッターに3つの出典がある（8.2）。ヘッダーにナビゲーションがある（8.1）。`/` が `/spots` へリダイレクトする（8.7）。存在しない URL が共通レイアウトの 404 になる（8.9）。想定外の例外が要求 ID だけの 5xx になる
 - `ModularityTest` と `HexagonalArchitectureTest`: モジュールの依存、公開 API 以外への依存、`spots::query` に含まれる型が `FindSpotsUseCase`・`SpotView`・`SpotId`・`SpotType` だけであること、ヘキサゴナルの向き、`domain` と `application` が素の Java であること
+
+### アーキテクチャの図の生成（`./gradlew architectureDocs`）
+- `ArchitectureDocumentationTest` は Spring Modulith の `Documenter` で、全モジュールの依存の図、モジュールごとの図、Application Module Canvas を `docs/architecture/generated/` に書き出す。通常の `./gradlew test` では実行せず（タグで除外）、ソースツリーを書き換えない
+- `architectureDocs` タスクは、生成のあとに PlantUML で `.puml` を SVG に変換する。変換はローカルで完結させ、外部の描画サーバーは使わない（Graphviz に頼らない配置エンジンを使えるかは実装時に確かめる）
+- 生成し直しても差分が出ないこと（2回続けて実行して同じ出力になること）を確かめる。CI ではプルリクエストのたびに生成し直し、差分が出たら失敗にする（ADR-0018）
 
 ### E2E テスト（Playwright for Java、`./gradlew e2eTest`）
 採用の判断は ADR-0017 に記録し、tech.md の「テスト」と deployment.md の「CI/CD の流れ」に同期した。OSM のタイルの要求は Playwright で差し止め、空の画像を返す。テストからネットワークに出ない。

@@ -122,6 +122,14 @@
   - _Depends: 2.2, 4.1, 4.5_
   - _Requirements: 4.6, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 8.1, 8.2, 8.10_
 
+- [ ] 5.2 モジュール構成の図をコードから生成する
+  - Spring Modulith の `Documenter` で、全モジュールの依存の図、モジュールごとの図、Application Module Canvas を `docs/architecture/generated/` に書き出すテストを作る。通常の `./gradlew test` では実行しない
+  - 生成した PlantUML を、Gradle の中で PlantUML を使って SVG に変換する（外部の描画サーバーは使わない）。生成と変換を `./gradlew architectureDocs` にまとめる
+  - 生成物をコミットし、`docs/architecture/modules.md` から生成した図を参照できるようにする
+  - `./gradlew architectureDocs` を2回続けて実行しても `docs/architecture/generated/` に差分が出ず、生成した SVG に `core` と `spots` のモジュールと依存の向きが描かれている
+  - _Depends: 5.1_
+  - _Requirements: 7.1, 8.10_
+
 - [ ] 6. ブラウザの地図
 - [ ] 6.1 地図の共通部品を作り、一覧画面に地図を出す
   - OSM の標準のタイル（表示範囲に必要な分だけ取得し、先読みはしない）と「© OpenStreetMap contributors」の出典を持つ地図を作る共通の部品を作る

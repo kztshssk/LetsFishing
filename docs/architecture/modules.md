@@ -2,6 +2,8 @@
 
 規約の正本は `.kiro/steering/architecture.md`。ここでは図で全体を示す。
 
+> **コードから生成した図**: 実装に基づくモジュール間の依存の図と、モジュールごとの Canvas は [`generated/`](generated/) にある（Spring Modulith の `Documenter` で生成、[ADR-0018](../adr/0018-architecture-docs-as-code-modulith-documenter.md)）。実態はそちらが正しい。このページの図は、考え方を説明するための手書きの図として残す。
+
 ## モジュール間の依存
 
 矢印は「依存する」向き。他モジュールに依存してよいのは、パッケージ直下の公開 API（入力 port、受け渡し用の `record`・列挙）だけ。

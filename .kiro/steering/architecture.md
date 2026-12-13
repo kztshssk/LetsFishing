@@ -2,7 +2,7 @@
 
 > 機能領域（モジュール）どうしの依存と、モジュール内のレイヤーの規約をまとめたもの。新しいモジュールやパッケージを追加するときは、ここを正本とする。
 > 機能領域の分け方と命名は `structure.md`、技術選定は `tech.md`、AWS の構成は `deployment.md` を参照。新規プロジェクトのため、ここに書くのは採用予定の方針。各 spec の design で確定したら同期する。
-> 判断の理由・比較した案・見直す条件は ADR を正本とする（[ADR-0004](../../docs/adr/0004-feature-modules-hexagonal.md)、[ADR-0005](../../docs/adr/0005-three-domains-one-way-dependency.md)）。判断を変えるときは、先に ADR を書いてからこのファイルを同期する。
+> 判断の理由・比較した案・見直す条件は ADR を正本とする（[ADR-0004](../../docs/adr/0004-feature-modules-hexagonal.md)、[ADR-0005](../../docs/adr/0005-three-domains-one-way-dependency.md)、[ADR-0018](../../docs/adr/0018-architecture-docs-as-code-modulith-documenter.md)）。判断を変えるときは、先に ADR を書いてからこのファイルを同期する。
 
 ## アーキテクチャの方式
 
@@ -110,6 +110,7 @@ import <ベースパッケージ>.conditions.adapter.out.persistence.TideCacheRe
 
 - 新しいモジュールを追加するときは、`allowedDependencies` の宣言と、上の検査が通ることを確認する
 - 検査のテストは `core` の spec（spot-registry）で最初に用意し、以降のモジュールはそれに乗る
+- モジュール構成の図は手書きせず、Spring Modulith の `Documenter` で `docs/architecture/generated/` に生成する（`./gradlew architectureDocs`）。モジュールや依存を変えたら、生成し直して同じ変更でコミットする
 
 ## 見直すタイミング
 
