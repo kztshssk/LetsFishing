@@ -1,14 +1,20 @@
 package com.letsfishing.spots.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.letsfishing.core.Coordinates;
 import com.letsfishing.core.config.CoreConfig;
 import com.letsfishing.spots.FindSpotsUseCase;
+import com.letsfishing.spots.ManageSpotsUseCase;
 import com.letsfishing.spots.SpotId;
+import com.letsfishing.spots.SpotNotFoundException;
 import com.letsfishing.spots.SpotType;
 import com.letsfishing.spots.SpotView;
 import java.nio.charset.StandardCharsets;
@@ -18,11 +24,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
-/** 釣り場の一覧画面の検査（要件 4.1、4.4、4.6）。地図の描画（Leaflet）は E2E テストで確かめる。 */
+/** 釣り場の一覧画面と、比較対象の切り替え・削除の検査（要件 4.1、4.4、4.5、4.6、5.4、6.1〜6.4）。地図の描画（Leaflet）は E2E テストで確かめる。 */
 @WebMvcTest(SpotListController.class)
 @Import(CoreConfig.class)
 class SpotListControllerTest {
@@ -36,6 +43,9 @@ class SpotListControllerTest {
 
     @MockitoBean
     FindSpotsUseCase findSpots;
+
+    @MockitoBean
+    ManageSpotsUseCase manageSpots;
 
     @Test
     void ユースケースが返した順に名前と日本語の種別と方位と比較対象を表で出す() {
@@ -194,9 +204,189 @@ class SpotListControllerTest {
         verify(findSpots, times(2)).findAll();
     }
 
+    @Test
+    void 一覧の各行に比較対象の切り替えの部品と確認つきの削除の操作を置く() {
+        given(findSpots.findAll())
+                .willReturn(List.of(
+                        spot(ID_A, "相模湾の堤防", SpotType.BREAKWATER, 180, true, null),
+                        spot(ID_B, "城ヶ島の磯", SpotType.ROCKY, 225, false, null)));
+
+        String html = render("/spots");
+
+        assertThat(html)
+                .containsSubsequence(
+                        "id=\"comparison-target-" + ID_A + "\"",
+                        "hx-put=\"/spots/" + ID_A + "/comparison-target\"",
+                        "hx-vals=\"{&quot;comparisonTarget&quot;: &quot;false&quot;}\"",
+                        "hx-delete=\"/spots/" + ID_A + "\"",
+                        "hx-confirm=\"「相模湾の堤防」を削除します。よろしいですか？\"",
+                        "id=\"comparison-target-" + ID_B + "\"",
+                        "hx-put=\"/spots/" + ID_B + "/comparison-target\"",
+                        "hx-vals=\"{&quot;comparisonTarget&quot;: &quot;true&quot;}\"",
+                        "hx-delete=\"/spots/" + ID_B + "\"");
+    }
+
+    @Test
+    void 比較対象の切り替えは保存してその行の部分HTMLだけを新しい状態で返す() {
+        given(manageSpots.changeComparisonTarget(new SpotId(ID_A), false))
+                .willReturn(spot(ID_A, "相模湾の堤防", SpotType.BREAKWATER, 180, false, null));
+
+        MvcTestResult result = mvc.put()
+                .uri("/spots/{id}/comparison-target", ID_A)
+                .header("HX-Request", "true")
+                .param("comparisonTarget", "false")
+                .exchange();
+
+        assertThat(result).hasStatusOk().hasViewName("spots/fragments/comparison-toggle :: toggle");
+        String html = body(result);
+        assertThat(html)
+                .startsWith("<div")
+                .contains("id=\"comparison-target-" + ID_A + "\"")
+                .contains("hx-put=\"/spots/" + ID_A + "/comparison-target\"")
+                .contains("hx-target=\"this\"")
+                .contains("hx-swap=\"outerHTML\"")
+                .contains("hx-vals=\"{&quot;comparisonTarget&quot;: &quot;true&quot;}\"")
+                .contains("いいえ")
+                .doesNotContain("checked")
+                .doesNotContain("<html")
+                .doesNotContain("<footer");
+        verify(manageSpots).changeComparisonTarget(new SpotId(ID_A), false);
+    }
+
+    @Test
+    void 比較対象を有効にしたら有効の状態と無効にする値を返す() {
+        given(manageSpots.changeComparisonTarget(new SpotId(ID_B), true))
+                .willReturn(spot(ID_B, "城ヶ島の磯", SpotType.ROCKY, 225, true, null));
+
+        MvcTestResult result = mvc.put()
+                .uri("/spots/{id}/comparison-target", ID_B)
+                .header("HX-Request", "true")
+                .param("comparisonTarget", "true")
+                .exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(body(result))
+                .contains("checked")
+                .contains("はい")
+                .contains("hx-vals=\"{&quot;comparisonTarget&quot;: &quot;false&quot;}\"");
+    }
+
+    @Test
+    void 切り替えの対象がなければ404で同じ場所に見つからない旨と再読み込みの操作を返す() {
+        given(manageSpots.changeComparisonTarget(new SpotId(ID_A), true))
+                .willThrow(new SpotNotFoundException(new SpotId(ID_A)));
+
+        MvcTestResult result = mvc.put()
+                .uri("/spots/{id}/comparison-target", ID_A)
+                .header("HX-Request", "true")
+                .param("comparisonTarget", "true")
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND).hasViewName("spots/fragments/comparison-toggle :: toggle");
+        assertThat(body(result))
+                .startsWith("<div")
+                .contains("id=\"comparison-target-" + ID_A + "\"")
+                .contains("見つかりません")
+                .contains("href=\"/spots\"")
+                .doesNotContain("hx-put")
+                .doesNotContain("<html");
+    }
+
+    @Test
+    void 識別子がUUIDとして読めない切り替えは404で見つからない旨を返す() {
+        MvcTestResult result = mvc.put()
+                .uri("/spots/{id}/comparison-target", "not-a-uuid")
+                .header("HX-Request", "true")
+                .param("comparisonTarget", "true")
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND).hasViewName("spots/fragments/comparison-toggle :: toggle");
+        assertThat(body(result)).contains("見つかりません").contains("href=\"/spots\"");
+        verifyNoInteractions(manageSpots);
+    }
+
+    @Test
+    void 比較対象の値が真偽値でなければ404ではなく400にする() {
+        MvcTestResult result = mvc.put()
+                .uri("/spots/{id}/comparison-target", ID_A)
+                .header("HX-Request", "true")
+                .param("comparisonTarget", "maybe")
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        verifyNoInteractions(manageSpots);
+    }
+
+    @Test
+    void htmxでない要求で対象がなければ共通レイアウトの中に見つからない旨と一覧への導線を404で出す() {
+        given(manageSpots.changeComparisonTarget(new SpotId(ID_A), true))
+                .willThrow(new SpotNotFoundException(new SpotId(ID_A)));
+
+        MvcTestResult result = mvc.put()
+                .uri("/spots/{id}/comparison-target", ID_A)
+                .param("comparisonTarget", "true")
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND).hasViewName("spots/not-found");
+        assertThat(body(result))
+                .contains("<title>釣り場が見つかりません - LetsFishing</title>")
+                .containsSubsequence("</header>", "<main", "釣り場が見つかりません", "href=\"/spots\"", "</main>", "<footer")
+                .doesNotContain("th:");
+    }
+
+    @Test
+    void htmxでない要求で識別子が読めなければ見つからない画面を404で出す() {
+        MvcTestResult result = mvc.put()
+                .uri("/spots/{id}/comparison-target", "not-a-uuid")
+                .param("comparisonTarget", "true")
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND).hasViewName("spots/not-found");
+    }
+
+    @Test
+    void 削除したら一覧へ移って削除した告知を出すようにHX_Redirectを返す() {
+        MvcTestResult result = mvc.delete()
+                .uri("/spots/{id}", ID_A)
+                .header("HX-Request", "true")
+                .exchange();
+
+        assertThat(result).hasStatusOk().hasHeader("HX-Redirect", "/spots?notice=deleted");
+        verify(manageSpots).delete(new SpotId(ID_A));
+    }
+
+    @Test
+    void 削除の対象がなければ一覧へ移って見つからなかった告知を出すようにHX_Redirectを返す() {
+        willThrow(new SpotNotFoundException(new SpotId(ID_A)))
+                .given(manageSpots)
+                .delete(new SpotId(ID_A));
+
+        MvcTestResult result = mvc.delete()
+                .uri("/spots/{id}", ID_A)
+                .header("HX-Request", "true")
+                .exchange();
+
+        assertThat(result).hasStatusOk().hasHeader("HX-Redirect", "/spots?notice=not-found");
+    }
+
+    @Test
+    void 削除の識別子がUUIDとして読めなければ削除せずに見つからなかった告知へ移す() {
+        MvcTestResult result = mvc.delete()
+                .uri("/spots/{id}", "not-a-uuid")
+                .header("HX-Request", "true")
+                .exchange();
+
+        assertThat(result).hasStatusOk().hasHeader("HX-Redirect", "/spots?notice=not-found");
+        verify(manageSpots, never()).delete(any());
+    }
+
     private String render(String path) {
         MvcTestResult result = mvc.get().uri(path).exchange();
         assertThat(result).hasStatusOk().hasViewName("spots/list");
+        return body(result);
+    }
+
+    private static String body(MvcTestResult result) {
         return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
     }
 

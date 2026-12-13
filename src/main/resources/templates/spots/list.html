@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <!--/*
-  釣り場の一覧と地図（要件 4.1、4.4）。
+  釣り場の一覧と地図（要件 4.1、4.4、4.5、6.1〜6.3）。
   - 地図の要素の data-spots に、マーカーの情報（SpotMapMarker の JSON）を入れる。th:data-spots で HTML のエスケープを効かせる
-  - 比較対象の欄は、行ごとの id（comparison-target-<識別子>）で部分 HTML に差し替えられるようにしておく
+  - 比較対象の欄は spots/fragments/comparison-toggle の部品で、切り替えの応答（部分 HTML）がその欄だけを置き換える（要件 4.5）
+  - 各行に削除の操作（spots/fragments/delete-button）を置く。確認ダイアログで同意したときだけ送る（要件 6.1〜6.3）
 */-->
 <html lang="ja" xmlns:th="http://www.thymeleaf.org"
       th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{})}">
@@ -27,6 +28,7 @@
             <th scope="col" th:text="#{spots.list.column.bearing}">海側の方位</th>
             <th scope="col" th:text="#{spots.list.column.comparison-target}">比較対象</th>
             <th scope="col" th:text="#{spots.list.column.tide-station-code}">観測地点コード</th>
+            <th scope="col" th:text="#{spots.list.column.actions}">操作</th>
         </tr>
         </thead>
         <tbody>
@@ -34,9 +36,9 @@
             <td><a th:href="@{/spots/{id}/edit(id=${spot.id().value()})}" th:text="${spot.name()}">釣り場の名前</a></td>
             <td th:text="${spot.type().label()}">堤防</td>
             <td th:text="#{spots.list.bearing(${spot.seawardBearingDeg()})}">180°</td>
-            <td th:id="|comparison-target-${spot.id().value()}|"
-                th:text="${spot.comparisonTarget()} ? #{spots.list.comparison-target.yes} : #{spots.list.comparison-target.no}">はい</td>
+            <td><div th:replace="~{spots/fragments/comparison-toggle :: toggle}"></div></td>
             <td class="tide-station-code" th:text="${spot.tideStationCode()}"></td>
+            <td><button th:replace="~{spots/fragments/delete-button :: delete-button(spotId=${spot.id().value()}, spotName=${spot.name()})}"></button></td>
         </tr>
         </tbody>
     </table>

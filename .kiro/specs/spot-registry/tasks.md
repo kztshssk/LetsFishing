@@ -90,7 +90,7 @@
   - _Boundary: SpotListController_
   - _Requirements: 4.1, 4.4, 4.6_
 
-- [ ] 4.3 比較対象の切り替えと削除を作る
+- [x] 4.3 比較対象の切り替えと削除を作る
   - 一覧の各行で、比較対象フラグを画面全体を読み直さずに切り替え、その行の表示だけを部分 HTML で更新する
   - 一覧の各行と編集画面に削除の操作を置き、ブラウザの確認ダイアログで同意したときだけ削除の要求を送る。削除後は一覧へ移り「削除しました」を表示する
   - 対象がないとき、切り替えは同じ場所に「見つかりません」と再読み込みの操作を出し、削除は一覧へ移って「見つかりませんでした」を表示する
@@ -194,3 +194,4 @@
 - 3.4: ManageSpotsService はクラスに jakarta の @Transactional（final にしない）。isNameAvailable は null/空白で true、長すぎる名前でも例外にしない（フォームの 422 の再表示から呼ぶため）
 - 4.1: SpotPersistenceAdapter は @Component で自分を Bean にしている。5.1 の SpotsConfig で SpotRepository の Bean を二重に定義しない。Boot 4 の @DataJpaTest は `spring-boot-starter-data-jpa-test`（追加済み）。Hibernate が一意制約の違反を WARN で記録する（アダプタ自身はログを出さない）
 - 4.2: コントローラーを足すとアプリ全体の起動にユースケースの Bean が要るため、SpotsConfig（FindSpotsUseCase と ManageSpotsUseCase の Bean）を 5.1 から前倒しで作った。タスクの並びの見落とし
+- 4.3: SpotWebExceptionHandler は `@Order(HIGHEST_PRECEDENCE)`、`assignableTypes = {SpotListController.class}`（4.4 で SpotFormController を足す）。削除の操作は `spots/fragments/delete-button :: delete-button(spotId, spotName)` を再利用する。core の課題: モジュールのアドバイスがないコントローラーでは MethodArgumentTypeMismatchException が共通のハンドラで 500 になる（将来 core で 400 にするか検討）
