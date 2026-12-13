@@ -1,5 +1,7 @@
 # ロードマップ
 
+> 判断の理由・比較した案・見直す条件は ADR を正本とする（[ADR-0002](../../docs/adr/0002-server-side-rendering.md)、[ADR-0003](../../docs/adr/0003-java-spring-boot.md)、[ADR-0005](../../docs/adr/0005-three-domains-one-way-dependency.md)、[ADR-0010](../../docs/adr/0010-ecs-fargate.md)、[ADR-0011](../../docs/adr/0011-rds-postgresql-single-az.md)）。判断を変えるときは、先に ADR を書いてからこのファイルを同期する。
+
 ## 概要
 数日後（1〜3日先）の海釣り（堤防・磯・サーフ）の釣り場選びを支援する、自分と仲間向けのPC Webアプリ。現状は天気・風・波を複数サイトで見比べ、潮回り・時合いを別途調べる手間がかかっている。自分で登録した候補釣り場について、風・波・天気・潮汐・日の出入りを1画面に集約し、候補地×日時の比較一覧と参考スコアを表示する。
 

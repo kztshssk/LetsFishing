@@ -1,6 +1,7 @@
 # 技術スタック
 
 > 新規プロジェクト（2026-12-12 時点でコードなし）。以下は roadmap の採用方針に基づく方針。実装が始まったら `/kiro-steering` で実態と同期する。
+> 判断の理由・比較した案・見直す条件は ADR を正本とする（[ADR-0002](../../docs/adr/0002-server-side-rendering.md)、[ADR-0003](../../docs/adr/0003-java-spring-boot.md)、[ADR-0006](../../docs/adr/0006-server-side-fetch-and-db-cache.md)、[ADR-0007](../../docs/adr/0007-tide-source-separation.md)、[ADR-0010](../../docs/adr/0010-ecs-fargate.md)、[ADR-0011](../../docs/adr/0011-rds-postgresql-single-az.md)、[ADR-0015](../../docs/adr/0015-no-authentication.md)）。判断を変えるときは、先に ADR を書いてからこのファイルを同期する。
 
 ## アーキテクチャ
 
