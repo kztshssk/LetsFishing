@@ -65,6 +65,8 @@ class CommonLayoutTest {
                         // WebJars の版なしのパスで書き、配信時に版付きのパスへ書き換わる
                         "src=\"/webjars/htmx.org/",
                         "/dist/htmx.min.js\"",
+                        // htmx の応答の扱いの共通設定は htmx の後に読み込む
+                        "src=\"/js/core/htmx-setup.js\"",
                         "</head>",
                         "</header>",
                         "<main id=\"test-main\">",
@@ -92,6 +94,21 @@ class CommonLayoutTest {
     void 共通のスタイルとhtmxを配信する() {
         assertThat(mvc.get().uri("/css/app.css")).hasStatusOk();
         assertThat(mvc.get().uri("/webjars/htmx.org/dist/htmx.min.js")).hasStatusOk();
+        assertThat(mvc.get().uri("/js/core/htmx-setup.js")).hasStatusOk();
+    }
+
+    @Test
+    void 通信の失敗の表示に使うエラーの部分HTMLの雛形を全画面に置く() {
+        String html = render("/test/layout-page");
+
+        assertThat(html)
+                .containsSubsequence(
+                        "<template id=\"core-send-error\">",
+                        "<div class=\"error-panel\"",
+                        "通信できませんでした",
+                        "data-core-reload",
+                        "</template>")
+                .doesNotContain("<code class=\"request-id\">");
     }
 
     @Test

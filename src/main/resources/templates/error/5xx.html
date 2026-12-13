@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<!--/*
+  想定外の失敗の画面。一般的なメッセージと要求 ID だけを出す（steering の error-handling.md「画面への出し方」）。
+  GlobalExceptionHandler が描くほか、フィルタなどで起きた失敗では Spring Boot の既定のエラー処理が描く。
+  要求 ID は、モデルか要求の属性（RequestIdFilter）の requestId から取る。なければ出さない。
+*/-->
+<html lang="ja" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{})}">
+<head>
+    <title th:text="|#{core.error.unexpected} - #{core.app.name}|">処理できませんでした - LetsFishing</title>
+</head>
+<body>
+<main>
+    <div th:replace="~{fragments/error-panel :: error-panel}"></div>
+</main>
+</body>
+</html>

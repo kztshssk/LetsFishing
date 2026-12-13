@@ -10,6 +10,7 @@
   - scripts: 画面ごとのスクリプト。<th:block th:ref="scripts"> の中に書くと </body> の直前に差し込む。
              スクリプトのない画面は、第3引数に空のフラグメント ~{} を渡す
   ナビゲーションの項目は、各モジュールが NavigationItem の Bean として登録する（NavigationRegistry）。
+  <head> では htmx の直後に htmx-setup.js（応答の扱いと通信の失敗の表示）を読み込む。
 */-->
 <html lang="ja" xmlns:th="http://www.thymeleaf.org" th:fragment="layout(title, content, scripts)">
 <head>
@@ -18,6 +19,7 @@
     <title th:replace="${title}">LetsFishing</title>
     <link rel="stylesheet" th:href="@{/css/app.css}">
     <script th:src="@{/webjars/htmx.org/dist/htmx.min.js}"></script>
+    <script th:src="@{/js/core/htmx-setup.js}"></script>
 </head>
 <body>
 <header class="site-header">
@@ -36,6 +38,8 @@
         <li>出典：気象庁ホームページ（潮位表）を加工して作成</li>
     </ul>
 </footer>
+<!--/* 通信の失敗のときに htmx-setup.js が差し替え先へ複製する、エラーの部分 HTML の雛形 */-->
+<template id="core-send-error" th:with="errorMessage=#{core.error.send-failed}, requestId=${null}"><div th:replace="~{fragments/error-panel :: error-panel}"></div></template>
 <th:block th:replace="${scripts}"></th:block>
 </body>
 </html>

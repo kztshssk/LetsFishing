@@ -1,0 +1,14 @@
+<!--/*
+  エラーの部分 HTML。次の3つで同じ見た目にする（steering の error-handling.md「画面への出し方」）。
+  - htmx の要求で想定外の失敗が起きたとき: GlobalExceptionHandler がこのテンプレート全体を返し、差し替え先にそのまま入る
+  - 想定外の失敗の画面（error/5xx.html）: 本文として差し込む
+  - 通信の失敗（応答なし）: 共通レイアウトの <template id="core-send-error"> に置き、htmx-setup.js が差し替え先へ複製する
+  変数:
+  - errorMessage: 出すメッセージ。なければ「処理できませんでした」
+  - requestId:    要求 ID。あるときだけ出す。例外のメッセージやスタックトレースは出さない
+*/-->
+<div class="error-panel" role="alert" th:fragment="error-panel">
+    <p class="error-panel-message" th:text="${errorMessage} ?: #{core.error.unexpected}">処理できませんでした</p>
+    <p class="error-panel-request-id" th:if="${requestId}"><span th:text="#{core.error.request-id}">要求 ID</span>: <code class="request-id" th:text="${requestId}">0f8c1e2a-1234-4cde-9abc-0123456789ab</code></p>
+    <button type="button" class="error-panel-reload" data-core-reload th:text="#{core.error.reload}">再読み込み</button>
+</div>

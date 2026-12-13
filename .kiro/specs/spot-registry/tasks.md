@@ -38,7 +38,7 @@
   - テストで、登録したナビゲーションの項目と3つの出典が画面に出ること、`/` が `/spots` へリダイレクトすることを確かめられる
   - _Requirements: 8.1, 8.2, 8.7, 8.8, 8.10_
 
-- [ ] 2.3 エラーの共通処理と要求 ID を作る
+- [x] 2.3 エラーの共通処理と要求 ID を作る
   - 要求 ID（`X-Amzn-Trace-Id` か新しい ID）をログの MDC と要求の属性に入れるフィルタを作る
   - 想定外の例外を ERROR で1回だけ記録し、通常の要求には要求 ID だけを示す 5xx の画面、htmx の要求にはエラーの部分 HTML を返す共通のハンドラを作る。Spring MVC の 4xx の例外は既定の処理に任せる
   - 存在しない画面では、共通レイアウトの中に「ページが見つかりません」とトップへの導線を出す
@@ -185,3 +185,4 @@
 - 1.2: ローカルの DB は compose.yaml（postgres:17.12、127.0.0.1:5432 固定、ボリューム postgres-data）。本番の DB 接続は環境変数 DB_URL / DB_USERNAME / DB_PASSWORD（CDK のタスク定義で合わせる）
 - 1.3: Testcontainers 2.0.5 は `org.testcontainers.postgresql.PostgreSQLContainer`（ジェネリクスなし）。ArchUnit の規約は allowEmptyShould(true) なので、クラスが増えるまで空で通る。モジュール間の規約は「他モジュールの型は adapter.out.<他モジュール名> だけ」で、config からの参照も違反になる（spot-comparison で注意）
 - 2.2: Spring Boot 4 の `@WebMvcTest`/MockMvc は `spring-boot-starter-webmvc-test` にある（追加済み）。スクリプトのない画面はレイアウトの第3引数に `~{}` を渡す。htmx-setup.js の読み込みは 2.3 でレイアウトに足す
+- 2.3: 共通の例外ハンドラは `@Order(LOWEST_PRECEDENCE)` で `Exception` を受ける。モジュールの `@ControllerAdvice`（spots の例外ハンドラなど）には、より高い優先度の `@Order` を明示しないと順位が同じになり、どちらが働くか決まらない。`ErrorResponse` を実装しない MVC の例外（MethodArgumentTypeMismatchException など）は、モジュール側で扱わないと 500 になる。404/5xx の画面は MockMvc では検証できないので、ErrorPagesTest（RANDOM_PORT + Testcontainers）で確かめる

@@ -84,3 +84,32 @@ main {
     padding: 0;
     list-style: none;
 }
+
+/* エラーの部分 HTML（fragments/error-panel.html）と、エラーの画面 */
+
+.error-panel {
+    padding: 1rem 1.25rem;
+    border: 1px solid #e0a3a3;
+    border-left: 4px solid #b42318;
+    border-radius: 4px;
+    background: #fdf2f2;
+}
+
+.error-panel p {
+    margin: 0 0 0.5rem;
+}
+
+.error-panel-message {
+    font-weight: bold;
+}
+
+.error-panel-request-id {
+    color: var(--color-muted);
+    font-size: 0.85rem;
+}
+
+.error-panel-reload {
+    padding: 0.25rem 0.75rem;
+    font: inherit;
+    cursor: pointer;
+}
