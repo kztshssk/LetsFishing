@@ -1,0 +1,41 @@
+# 共通の設定。環境ごとの違いは application-local.yml と application-prod.yml に置く。
+spring:
+  application:
+    name: letsfishing
+  profiles:
+    # ./gradlew bootRun だけでローカルの構成で起動する
+    default: local
+  jpa:
+    open-in-view: false
+    hibernate:
+      # スキーマは Flyway（db/migration）で作り、エンティティとのずれは起動時に見つける
+      ddl-auto: validate
+  messages:
+    # 文言をモジュールごとに分ける。後続のモジュールはここに1つ足す
+    basename: i18n/core,i18n/spots
+
+server:
+  # CloudFront と内部 ALB の背後で動くので、リダイレクトは相対 URL にする
+  tomcat:
+    use-relative-redirects: true
+  # 処理中のリクエストを終えてから止める
+  shutdown: graceful
+  error:
+    include-stacktrace: never
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      # ALB のヘルスチェックに /actuator/health/readiness を使う
+      probes:
+        enabled: true
+
+letsfishing:
+  web:
+    # トップページ（/）の遷移先
+    home-path: /spots

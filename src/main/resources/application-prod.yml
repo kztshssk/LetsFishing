@@ -1,0 +1,20 @@
+# 本番の設定。
+# DB の接続先と資格情報は環境変数で受け取る（ECS のタスク定義の environment と secrets で注入する）。
+#   DB_URL      例: jdbc:postgresql://<RDS のエンドポイント>:5432/letsfishing
+#   DB_USERNAME
+#   DB_PASSWORD RDS が管理するシークレット（Secrets Manager）から注入する
+# 既定値を置かないので、どれかが欠けると起動に失敗する。
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  docker:
+    compose:
+      enabled: false
+
+logging:
+  structured:
+    format:
+      # 標準出力に JSON（ECS 形式）で出し、CloudWatch Logs に集める
+      console: ecs

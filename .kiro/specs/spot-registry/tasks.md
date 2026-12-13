@@ -9,7 +9,7 @@
   - 起動クラスだけのアプリで `./gradlew spotlessCheck` とコンパイルが通る
   - _Requirements: 8.8_
 
-- [ ] 1.2 ローカルの PostgreSQL、プロファイル、初期スキーマを用意する
+- [x] 1.2 ローカルの PostgreSQL、プロファイル、初期スキーマを用意する
   - Docker Compose で PostgreSQL 17 を名前付きボリューム付きで定義し、`local` プロファイルで `bootRun` と同時に起動させる
   - 共通・`local`・`prod` の設定を design の「設定」の表のとおりに置く（`open-in-view` 無効、`ddl-auto=validate`、相対リダイレクト、graceful shutdown、ヘルスプローブ、エラー詳細を出さない、本番は環境変数の DB 接続と JSON のログ）
   - 釣り場テーブルを作る最初のマイグレーションを、design の物理データモデル（一意の名前、方位と種別の CHECK）のとおりに書く
@@ -174,3 +174,4 @@
 ## Implementation Notes
 - 1.1: core.filemode=false のため、gradlew はコミット時に `git add --chmod=+x` で実行ビットを付ける。.gitattributes は `* text=auto eol=lf`（Spotless が Windows で CRLF を期待しないように）
 - 1.1: 版は Spring Boot 4.1.3、Modulith 2.1.3、Testcontainers 2.0.5（モジュール名は testcontainers-postgresql）、JUnit Jupiter 6.0.3。spring-boot-testcontainers を追加済み（@ServiceConnection 用）
+- 1.2: ローカルの DB は compose.yaml（postgres:17.12、127.0.0.1:5432 固定、ボリューム postgres-data）。本番の DB 接続は環境変数 DB_URL / DB_USERNAME / DB_PASSWORD（CDK のタスク定義で合わせる）

@@ -1,0 +1,7 @@
+# ローカル開発の設定。
+# DB は spring-boot-docker-compose が compose.yaml の PostgreSQL を起動し、接続先を自動で設定する。
+# ログは既定の人が読める形式のまま出す。
+spring:
+  docker:
+    compose:
+      file: compose.yaml
