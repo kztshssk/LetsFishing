@@ -1,0 +1,14 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.letsfishing.core`
+|Spring components
+|_Configuration properties_
+
+* `c.l.c.config.LetsFishingWebProperties`
+
+_Others_
+
+* `c.l.c.config.CoreConfig`
+* `c.l.c.web.NavigationRegistry`
+|===

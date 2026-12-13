@@ -124,7 +124,7 @@
   - _Depends: 2.2, 4.1, 4.5_
   - _Requirements: 4.6, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 8.1, 8.2, 8.10_
 
-- [ ] 5.2 モジュール構成の図をコードから生成する
+- [x] 5.2 モジュール構成の図をコードから生成する
   - Spring Modulith の `Documenter` で、全モジュールの依存の図、モジュールごとの図、Application Module Canvas を `docs/architecture/generated/` に書き出すテストを作る。通常の `./gradlew test` では実行しない
   - 生成した PlantUML を、Gradle の中で PlantUML を使って SVG に変換する（外部の描画サーバーは使わない）。生成と変換を `./gradlew architectureDocs` にまとめる
   - 生成物をコミットし、`docs/architecture/modules.md` から生成した図を参照できるようにする
@@ -198,3 +198,4 @@
 - 4.4: POST の保存成功の分岐は UnsupportedOperationException の仮置き（4.5 で SpotForm.toDraft() を使って置き換える）。緯度・経度・方位は type=text（inputmode 付き）にして不正な値も再表示する。地図の div は data-latitude-input / data-longitude-input / data-bearing-input を持つ（6.2 で使う）
 - 4.5: 保存の成功は RedirectView（303、相対の Location）。保存先の障害の 503 の編集画面では、DB を読み直さないので削除ボタンを出さない。入力の誤りの経路で isNameAvailable が保存先の障害を投げると 500 になる（設計の範囲外。validate-impl で再検討）
 - 5.1: ModularityTest は `ApplicationModuleInformation.of(basePackage).getDeclaredDependencies()` で宣言を読み、未宣言（OPEN_TOKEN）と spots::query 以外の spots への依存を失敗にする。UTF-8 でないフォームの値は Tomcat の InvalidParameterException が共通のハンドラで 500 になる（core の課題として記録）
+- 5.2: `./gradlew architectureDocs` は generated/ を消してから作り直す（Documenter の既定）。PlantUML 1.2026.9 を専用の configuration で、smetana 配置・SANDBOX・--disable-metadata で動かす（Graphviz 不要、外部サーバーなし）。生成後に改行を LF に揃える。モジュールを足したら生成し直してコミットする

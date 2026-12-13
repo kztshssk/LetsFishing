@@ -3,6 +3,12 @@
 規約の正本は `.kiro/steering/architecture.md`。ここでは図で全体を示す。
 
 > **コードから生成した図**: 実装に基づくモジュール間の依存の図と、モジュールごとの Canvas は [`generated/`](generated/) にある（Spring Modulith の `Documenter` で生成、[ADR-0018](../adr/0018-architecture-docs-as-code-modulith-documenter.md)）。実態はそちらが正しい。このページの図は、考え方を説明するための手書きの図として残す。
+>
+> - 生成し直すには `./gradlew architectureDocs` を実行する（`generated/` は手で編集しない）
+> - 全モジュールの依存: [`components.svg`](generated/components.svg)
+> - モジュールごと: `core`（[図](generated/module-core.svg)・[Canvas](generated/module-core.adoc)）、`spots`（[図](generated/module-spots.svg)・[Canvas](generated/module-spots.adoc)）
+>
+> ![コードから生成した全モジュールの依存の図](generated/components.svg)
 
 ## モジュール間の依存
 
