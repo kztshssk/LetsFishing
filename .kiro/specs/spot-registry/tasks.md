@@ -114,7 +114,7 @@
   - _Requirements: 1.3, 1.6, 1.7, 1.8, 2.2, 5.2, 5.3_
 
 - [ ] 5. spots の組み立てと境界の確認
-- [ ] 5.1 spots を組み立て、アプリとして動かす
+- [x] 5.1 spots を組み立て、アプリとして動かす
   - ナビゲーションに「釣り場」を登録する（ユースケースの Bean の生成は、画面のコントローラーがアプリ全体の起動に必要とするため 4.2 で先に行った）
   - 名前付きインターフェース `query` に含まれる型が読み取りの入力 port・読み取り結果・識別子・種別の4つだけであることを、モジュールの検査に加える
   - `core` 以外のすべてのモジュールが `allowedDependencies` を明示し、`spots` への依存は `spots::query` だけであることを、モジュールの検査に加える（名前なしの直下の型が公開されたまま残るため）
@@ -197,3 +197,4 @@
 - 4.3: SpotWebExceptionHandler は `@Order(HIGHEST_PRECEDENCE)`、`assignableTypes = {SpotListController.class}`（4.4 で SpotFormController を足す）。削除の操作は `spots/fragments/delete-button :: delete-button(spotId, spotName)` を再利用する。core の課題: モジュールのアドバイスがないコントローラーでは MethodArgumentTypeMismatchException が共通のハンドラで 500 になる（将来 core で 400 にするか検討）
 - 4.4: POST の保存成功の分岐は UnsupportedOperationException の仮置き（4.5 で SpotForm.toDraft() を使って置き換える）。緯度・経度・方位は type=text（inputmode 付き）にして不正な値も再表示する。地図の div は data-latitude-input / data-longitude-input / data-bearing-input を持つ（6.2 で使う）
 - 4.5: 保存の成功は RedirectView（303、相対の Location）。保存先の障害の 503 の編集画面では、DB を読み直さないので削除ボタンを出さない。入力の誤りの経路で isNameAvailable が保存先の障害を投げると 500 になる（設計の範囲外。validate-impl で再検討）
+- 5.1: ModularityTest は `ApplicationModuleInformation.of(basePackage).getDeclaredDependencies()` で宣言を読み、未宣言（OPEN_TOKEN）と spots::query 以外の spots への依存を失敗にする。UTF-8 でないフォームの値は Tomcat の InvalidParameterException が共通のハンドラで 500 になる（core の課題として記録）

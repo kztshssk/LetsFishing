@@ -7,8 +7,10 @@ import com.letsfishing.spots.SpotId;
 import com.letsfishing.spots.SpotType;
 import com.letsfishing.spots.SpotView;
 import com.tngtech.archunit.core.domain.JavaClass;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.modulith.core.ApplicationModule;
+import org.springframework.modulith.core.ApplicationModuleInformation;
 import org.springframework.modulith.core.ApplicationModules;
 import org.springframework.modulith.core.NamedInterface;
 
@@ -43,5 +45,38 @@ class ModularityTest {
                         SpotView.class.getName(),
                         SpotId.class.getName(),
                         SpotType.class.getName());
+    }
+
+    /**
+     * Spring Modulith 2.1 では、名前付きでない直下の型（{@code ManageSpotsUseCase} など）が「名前なしのインターフェース」として公開されたまま残る。
+     * {@code allowedDependencies} を宣言しないモジュールや {@code "spots"} と宣言したモジュールは書き込み側にも依存できてしまうので、宣言そのものを検査する。
+     */
+    @Test
+    void core以外のすべてのモジュールが許可する依存を明示しspotsへはqueryだけに依存する() {
+        assertThat(MODULES.stream()
+                        .filter(module -> !module.getIdentifier().toString().equals("core")))
+                .isNotEmpty()
+                .allSatisfy(module -> {
+                    String name = module.getIdentifier().toString();
+                    List<String> declared = declaredDependencies(module);
+
+                    assertThat(declared)
+                            .as("%s は @ApplicationModule(allowedDependencies = ...) を明示する", name)
+                            .doesNotContain(org.springframework.modulith.ApplicationModule.OPEN_TOKEN);
+                    if (!name.equals("spots")) {
+                        assertThat(declared)
+                                .as("%s から spots への依存は spots::query だけにする", name)
+                                .filteredOn(
+                                        dependency -> dependency.equals("spots") || dependency.startsWith("spots::"))
+                                .allMatch(dependency -> dependency.equals("spots::query"));
+                    }
+                });
+    }
+
+    /** モジュールの基底パッケージ（package-info）に宣言した許可する依存。空白を除いて {@code "spots::query"} の形に揃える。宣言がなければ OPEN_TOKEN だけになる。 */
+    private static List<String> declaredDependencies(ApplicationModule module) {
+        return ApplicationModuleInformation.of(module.getBasePackage()).getDeclaredDependencies().stream()
+                .map(dependency -> dependency.replaceAll("\\s", ""))
+                .toList();
     }
 }
