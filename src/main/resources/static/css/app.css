@@ -1,0 +1,86 @@
+/* 全画面で共通のスタイル。機能ごとのスタイルは static/<モジュール名>/ に置く */
+
+:root {
+    --color-text: #1f2933;
+    --color-muted: #52606d;
+    --color-accent: #0b6e99;
+    --color-border: #d9e2ec;
+    --color-header-bg: #0b3954;
+    --color-header-text: #ffffff;
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", Meiryo, sans-serif;
+    color: var(--color-text);
+    line-height: 1.6;
+}
+
+a {
+    color: var(--color-accent);
+}
+
+.site-header {
+    display: flex;
+    align-items: center;
+    gap: 2rem;
+    padding: 0.75rem 1.5rem;
+    background: var(--color-header-bg);
+    color: var(--color-header-text);
+}
+
+.site-header a {
+    color: var(--color-header-text);
+    text-decoration: none;
+}
+
+.site-header a:hover,
+.site-header a:focus-visible {
+    text-decoration: underline;
+}
+
+.site-name {
+    font-size: 1.25rem;
+    font-weight: bold;
+}
+
+.site-nav ul {
+    display: flex;
+    gap: 1.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+main {
+    flex: 1;
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 1.5rem;
+}
+
+.site-footer {
+    padding: 0.75rem 1.5rem;
+    border-top: 1px solid var(--color-border);
+    color: var(--color-muted);
+    font-size: 0.85rem;
+}
+
+.attributions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}

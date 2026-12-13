@@ -30,7 +30,7 @@
   - 緯度・経度の範囲外を拒否する単体テストが通る
   - _Requirements: 8.10_
 
-- [ ] 2.2 共通レイアウト、ナビゲーション、出典表示、トップページを作る
+- [x] 2.2 共通レイアウト、ナビゲーション、出典表示、トップページを作る
   - 題名・本文・画面ごとのスクリプトを受け取る共通レイアウトに、アプリ名とナビゲーションのヘッダー、3つの出典のフッター（OSM、Open-Meteo と CC BY 4.0 のリンク、気象庁の出典の文言）を置く
   - 各モジュールが登録したナビゲーションの項目を並び順で集める仕組みを作り、レイアウトから参照する
   - `/` を設定値（既定は `/spots`）へ相対リダイレクトする。ログインや利用者登録の画面は持たない
@@ -176,3 +176,4 @@
 - 1.1: 版は Spring Boot 4.1.3、Modulith 2.1.3、Testcontainers 2.0.5（モジュール名は testcontainers-postgresql）、JUnit Jupiter 6.0.3。spring-boot-testcontainers を追加済み（@ServiceConnection 用）
 - 1.2: ローカルの DB は compose.yaml（postgres:17.12、127.0.0.1:5432 固定、ボリューム postgres-data）。本番の DB 接続は環境変数 DB_URL / DB_USERNAME / DB_PASSWORD（CDK のタスク定義で合わせる）
 - 1.3: Testcontainers 2.0.5 は `org.testcontainers.postgresql.PostgreSQLContainer`（ジェネリクスなし）。ArchUnit の規約は allowEmptyShould(true) なので、クラスが増えるまで空で通る。モジュール間の規約は「他モジュールの型は adapter.out.<他モジュール名> だけ」で、config からの参照も違反になる（spot-comparison で注意）
+- 2.2: Spring Boot 4 の `@WebMvcTest`/MockMvc は `spring-boot-starter-webmvc-test` にある（追加済み）。スクリプトのない画面はレイアウトの第3引数に `~{}` を渡す。htmx-setup.js の読み込みは 2.3 でレイアウトに足す
