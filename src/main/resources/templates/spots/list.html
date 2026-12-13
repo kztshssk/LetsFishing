@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<!--/*
+  釣り場の一覧と地図（要件 4.1、4.4）。
+  - 地図の要素の data-spots に、マーカーの情報（SpotMapMarker の JSON）を入れる。th:data-spots で HTML のエスケープを効かせる
+  - 比較対象の欄は、行ごとの id（comparison-target-<識別子>）で部分 HTML に差し替えられるようにしておく
+*/-->
+<html lang="ja" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{})}">
+<head>
+    <title th:text="|#{spots.list.title} - #{core.app.name}|">釣り場の一覧 - LetsFishing</title>
+</head>
+<body>
+<main id="spot-list">
+    <h1 th:text="#{spots.list.title}">釣り場の一覧</h1>
+    <p th:if="${noticeKey}" class="notice" role="status" th:text="#{${noticeKey}}">削除しました</p>
+    <p><a th:href="@{/spots/new}" th:text="#{spots.list.new}">新規登録</a></p>
+    <div id="spot-list-map" class="map" th:data-spots="${spotsJson}" th:aria-label="#{spots.list.map.aria-label}"></div>
+    <p th:if="${#lists.isEmpty(spots)}" class="empty">
+        <span th:text="#{spots.list.empty}">釣り場がまだ登録されていません</span>
+        <a th:href="@{/spots/new}" th:text="#{spots.list.new}">新規登録</a>
+    </p>
+    <table th:unless="${#lists.isEmpty(spots)}" class="spots">
+        <thead>
+        <tr>
+            <th scope="col" th:text="#{spots.list.column.name}">名前</th>
+            <th scope="col" th:text="#{spots.list.column.type}">種別</th>
+            <th scope="col" th:text="#{spots.list.column.bearing}">海側の方位</th>
+            <th scope="col" th:text="#{spots.list.column.comparison-target}">比較対象</th>
+            <th scope="col" th:text="#{spots.list.column.tide-station-code}">観測地点コード</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="spot : ${spots}">
+            <td><a th:href="@{/spots/{id}/edit(id=${spot.id().value()})}" th:text="${spot.name()}">釣り場の名前</a></td>
+            <td th:text="${spot.type().label()}">堤防</td>
+            <td th:text="#{spots.list.bearing(${spot.seawardBearingDeg()})}">180°</td>
+            <td th:id="|comparison-target-${spot.id().value()}|"
+                th:text="${spot.comparisonTarget()} ? #{spots.list.comparison-target.yes} : #{spots.list.comparison-target.no}">はい</td>
+            <td class="tide-station-code" th:text="${spot.tideStationCode()}"></td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

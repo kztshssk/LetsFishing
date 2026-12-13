@@ -81,7 +81,7 @@
   - _Boundary: SpotPersistenceAdapter_
   - _Requirements: 1.8, 2.2, 4.6, 8.5, 8.6_
 
-- [ ] 4.2 (P) 釣り場の一覧画面を作る
+- [x] 4.2 (P) 釣り場の一覧画面を作る
   - 全件を名前順に、名前・種別（日本語）・方位・比較対象かどうか・観測地点コード（あれば）の表で表示する
   - 0件のときは釣り場がない旨と新規登録への導線を出す
   - 地図に渡すマーカーの情報（識別子、名前、緯度・経度、種別の表記、方位、編集画面のパス）を JSON にし、HTML のエスケープが効く属性に入れる
@@ -115,9 +115,10 @@
 
 - [ ] 5. spots の組み立てと境界の確認
 - [ ] 5.1 spots を組み立て、アプリとして動かす
-  - 読み取りと書き込みのユースケースを Bean として生成し、永続化アダプタを出力 port に結び付け、ナビゲーションに「釣り場」を登録する
+  - ナビゲーションに「釣り場」を登録する（ユースケースの Bean の生成は、画面のコントローラーがアプリ全体の起動に必要とするため 4.2 で先に行った）
   - 名前付きインターフェース `query` に含まれる型が読み取りの入力 port・読み取り結果・識別子・種別の4つだけであることを、モジュールの検査に加える
   - `core` 以外のすべてのモジュールが `allowedDependencies` を明示し、`spots` への依存は `spots::query` だけであることを、モジュールの検査に加える（名前なしの直下の型が公開されたまま残るため）
+  - アプリ全体の起動で、書き込みのユースケースの Bean にトランザクションの代理が付いていることを確かめる
   - アプリ全体を起動するテストで、一覧・新規・編集の各画面に共通のヘッダー（釣り場へのリンク）と3つの出典が出ることを確かめる
   - `./gradlew bootRun` で、ブラウザから釣り場を登録・編集・削除でき、規約の検査を含む `./gradlew test` がすべて通る
   - _Depends: 2.2, 4.1, 4.5_
@@ -192,3 +193,4 @@
 - 3.3: テスト用のフェイク `InMemorySpotRepository`（spots.application のテストパッケージ、package-private）は入れた順を保ち、別の識別子で同じ名前を save すると DuplicateSpotNameException を投げる。`with(Spot...)` で検査なしに前提のデータを入れられる
 - 3.4: ManageSpotsService はクラスに jakarta の @Transactional（final にしない）。isNameAvailable は null/空白で true、長すぎる名前でも例外にしない（フォームの 422 の再表示から呼ぶため）
 - 4.1: SpotPersistenceAdapter は @Component で自分を Bean にしている。5.1 の SpotsConfig で SpotRepository の Bean を二重に定義しない。Boot 4 の @DataJpaTest は `spring-boot-starter-data-jpa-test`（追加済み）。Hibernate が一意制約の違反を WARN で記録する（アダプタ自身はログを出さない）
+- 4.2: コントローラーを足すとアプリ全体の起動にユースケースの Bean が要るため、SpotsConfig（FindSpotsUseCase と ManageSpotsUseCase の Bean）を 5.1 から前倒しで作った。タスクの並びの見落とし
