@@ -1,6 +1,6 @@
 # 実装計画
 
-- [ ] 1. 基盤: モジュール、設定、保存領域、外部データの見本、公開 API
+- [x] 1. 基盤: モジュール、設定、保存領域、外部データの見本、公開 API
 - [x] 1.1 conditions モジュールと設定値を用意する
   - `conditions` を `core` だけに依存するモジュールとして宣言し、`spots` に依存しないことを規約の検査で確かめる
   - 天文計算のライブラリ（commons-suncalc 3.x）を依存に加える
@@ -22,7 +22,7 @@
   - `src/test/resources/conditions/` に 3 種類の見本があり、以降のテストがネットワークに出ずに使える
   - _Requirements: 10.4_
 
-- [ ] 1.4 conditions の公開 API を定義する
+- [x] 1.4 conditions の公開 API を定義する
   - 入力 port、要求、結果とそれを構成する record・列挙、業務例外を、design の契約どおりに定義する。数値の項目名に単位を含め、値なしは `null` で表す
   - 結果の形式の版（`"1"`）を定数として持つ
   - 列挙の値と潮回りの日本語の表記、業務例外のエラーコードを単体テストで確かめられる
@@ -149,3 +149,4 @@
 - `ConditionsSettings` は業務の 6 値だけを持つ。時間切れと接続先 URL は `ConditionsProperties` から直接読み、6.1 で RestClient とアダプタの組み立てに使う（1.1）
 - 観測地点マスタは気象庁 2026 年版の一覧表の 239 地点（design の「約 200 件」は概数。最終検証で「約 240 件」に直す）。度・分から度への換算の確認は 5.2 で行う（1.2）
 - 外部データの見本（`src/test/resources/conditions/`）には `null` がない。値なしの扱いは 4.1・4.2 のテストの中で作る応答で確かめる。潮位表は ASCII・136 文字の固定長、空き枠は時刻 9999・潮位 999（1.3）
+- conditions の公開型 19 個は名前付きインターフェース `conditions::query` に入れた。spot-comparison は `allowedDependencies` に `"conditions::query"` を書く。名前なしのインターフェースも公開されたまま残る。最終検証で design.md「境界の約束」に `conditions::query` を記す（1.4）
