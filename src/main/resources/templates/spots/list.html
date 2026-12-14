@@ -4,9 +4,10 @@
   - 地図の要素の data-spots に、マーカーの情報（SpotMapMarker の JSON）を入れる。th:data-spots で HTML のエスケープを効かせる
   - 比較対象の欄は spots/fragments/comparison-toggle の部品で、切り替えの応答（部分 HTML）がその欄だけを置き換える（要件 4.5）
   - 各行に削除の操作（spots/fragments/delete-button）を置く。確認ダイアログで同意したときだけ送る（要件 6.1〜6.3）
+  - 地図（要件 4.4、8.3、8.4）: Leaflet と地図の共通部品（core/base-map.js）は、この画面の scripts だけで読み込む。
 */-->
 <html lang="ja" xmlns:th="http://www.thymeleaf.org"
-      th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{})}">
+      th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{::scripts})}">
 <head>
     <title th:text="|#{spots.list.title} - #{core.app.name}|">釣り場の一覧 - LetsFishing</title>
 </head>
@@ -43,5 +44,14 @@
         </tbody>
     </table>
 </main>
+<th:block th:ref="scripts">
+    <link rel="stylesheet" th:href="@{/webjars/leaflet/dist/leaflet.css}">
+    <script th:src="@{/webjars/leaflet/dist/leaflet.js}"></script>
+    <script type="module">
+        import { createBaseMap, showJapan } from "/js/core/base-map.js";
+
+        showJapan(createBaseMap(document.getElementById("spot-list-map")));
+    </script>
+</th:block>
 </body>
 </html>

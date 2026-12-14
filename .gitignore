@@ -18,3 +18,6 @@ Thumbs.db
 # Gradle の出力
 .gradle/
 build/
+
+# Playwright MCP の出力
+.playwright-mcp/

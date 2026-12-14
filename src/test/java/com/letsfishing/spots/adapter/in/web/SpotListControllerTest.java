@@ -113,6 +113,28 @@ class SpotListControllerTest {
     }
 
     @Test
+    void 一覧画面ではLeafletと地図の共通部品を読み込み地図の要素に日本全体を出す() {
+        given(findSpots.findAll()).willReturn(List.of());
+
+        String html = render("/spots");
+
+        // Leaflet は地図のある画面だけが共通レイアウトの scripts で読み込む（WebJars の版付きのパスに書き換わる）
+        assertThat(html)
+                .containsSubsequence(
+                        "id=\"spot-list-map\"",
+                        "</footer>",
+                        "<link rel=\"stylesheet\" href=\"/webjars/leaflet/",
+                        "/dist/leaflet.css\"",
+                        "<script src=\"/webjars/leaflet/",
+                        "/dist/leaflet.js\"></script>",
+                        "<script type=\"module\">",
+                        "import { createBaseMap, showJapan } from \"/js/core/base-map.js\";",
+                        "showJapan(createBaseMap(document.getElementById(\"spot-list-map\")));",
+                        "</script>",
+                        "</body>");
+    }
+
+    @Test
     void 地図のマーカーの情報をJSONにして地図の要素の属性に入れる() {
         given(findSpots.findAll()).willReturn(List.of(spot(ID_A, "相模湾の堤防", SpotType.BREAKWATER, 180, true, null)));
 

@@ -133,7 +133,7 @@
   - _Requirements: 7.1, 8.10_
 
 - [ ] 6. ブラウザの地図
-- [ ] 6.1 地図の共通部品を作り、一覧画面に地図を出す
+- [x] 6.1 地図の共通部品を作り、一覧画面に地図を出す
   - OSM の標準のタイル（表示範囲に必要な分だけ取得し、先読みはしない）と「© OpenStreetMap contributors」の出典を持つ地図を作る共通の部品を作る
   - 日本全体（緯度 20〜46、経度 122〜154）を表示する機能を持たせる
   - Leaflet を地図のある画面だけで読み込み、一覧画面に地図を置く
@@ -199,3 +199,4 @@
 - 4.5: 保存の成功は RedirectView（303、相対の Location）。保存先の障害の 503 の編集画面では、DB を読み直さないので削除ボタンを出さない。入力の誤りの経路で isNameAvailable が保存先の障害を投げると 500 になる（設計の範囲外。validate-impl で再検討）
 - 5.1: ModularityTest は `ApplicationModuleInformation.of(basePackage).getDeclaredDependencies()` で宣言を読み、未宣言（OPEN_TOKEN）と spots::query 以外の spots への依存を失敗にする。UTF-8 でないフォームの値は Tomcat の InvalidParameterException が共通のハンドラで 500 になる（core の課題として記録）
 - 5.2: `./gradlew architectureDocs` は generated/ を消してから作り直す（Documenter の既定）。PlantUML 1.2026.9 を専用の configuration で、smetana 配置・SANDBOX・--disable-metadata で動かす（Graphviz 不要、外部サーバーなし）。生成後に改行を LF に揃える。モジュールを足したら生成し直してコミットする
+- 6.1: 地図の共通部品は core/base-map.js（createBaseMap、showJapan、JAPAN_BOUNDS、data-map-ready）。Leaflet は画面の scripts フラグメントで classic script として読み、自前の JS は ES モジュールで import する。bootRun で日本全体の地図・タイル・OSM の出典の表示をブラウザで確認済み。bootRun をサブエージェントに任せると止まりやすいので、親が時間を区切って行う

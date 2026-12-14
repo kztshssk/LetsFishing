@@ -87,7 +87,10 @@ class CommonLayoutTest {
                 .contains("<title>スクリプトなしの画面 - LetsFishing</title>")
                 .contains("スクリプトのない本文")
                 .contains("© OpenStreetMap contributors")
-                .doesNotContain("test-page.js");
+                .doesNotContain("test-page.js")
+                // Leaflet と地図の共通部品は、地図のある画面だけが scripts で読み込む
+                .doesNotContain("leaflet")
+                .doesNotContain("base-map.js");
     }
 
     @Test
@@ -95,6 +98,34 @@ class CommonLayoutTest {
         assertThat(mvc.get().uri("/css/app.css")).hasStatusOk();
         assertThat(mvc.get().uri("/webjars/htmx.org/dist/htmx.min.js")).hasStatusOk();
         assertThat(mvc.get().uri("/js/core/htmx-setup.js")).hasStatusOk();
+    }
+
+    @Test
+    void LeafletのWebJarsと地図の共通部品を配信する() {
+        assertThat(mvc.get().uri("/webjars/leaflet/dist/leaflet.js")).hasStatusOk();
+        assertThat(mvc.get().uri("/webjars/leaflet/dist/leaflet.css")).hasStatusOk();
+        // leaflet.css が相対パスで参照する標準のマーカーなどの画像
+        assertThat(mvc.get().uri("/webjars/leaflet/dist/images/marker-icon.png"))
+                .hasStatusOk();
+
+        MvcTestResult result = mvc.get().uri("/js/core/base-map.js").exchange();
+        assertThat(result).hasStatusOk();
+        String script = new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+        assertThat(script)
+                .contains("export function createBaseMap(")
+                .contains("export function showJapan(")
+                .contains("export const JAPAN_BOUNDS")
+                // OSM の標準のタイル（最大ズーム 19）と出典（要件 8.3）
+                .contains("\"https://tile.openstreetmap.org/{z}/{x}/{y}.png\"")
+                .contains("maxZoom: 19")
+                .contains("<a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap contributors</a>")
+                // 日本全体（緯度 20〜46、経度 122〜154。要件 4.4）
+                .contains("[20, 122]")
+                .contains("[46, 154]")
+                // 表示に必要なタイルだけを取得し、先読みやオフライン保存はしない（要件 8.4）
+                .doesNotContainIgnoringCase("prefetch")
+                .doesNotContainIgnoringCase("offline")
+                .doesNotContain("keepBuffer");
     }
 
     @Test
