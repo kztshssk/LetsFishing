@@ -140,7 +140,7 @@
   - `bootRun` で、釣り場が0件の一覧画面に日本全体の地図と OSM の出典が表示される
   - _Requirements: 4.4, 8.3, 8.4_
 
-- [ ] 6.2 登録・編集フォームの地図操作を作る
+- [x] 6.2 登録・編集フォームの地図操作を作る
   - 2点間の方位を整数度（0〜359）で求める純粋な関数を作る
   - フォームの値から地図の状態を作り、再表示や編集でもマーカーと方位の矢印を元の位置と向きで描く
   - 地図のクリックでマーカーを置き、ドラッグで動かし、緯度・経度の欄を更新する。緯度・経度の欄を直接変えたときもマーカーを動かす
@@ -200,3 +200,4 @@
 - 5.1: ModularityTest は `ApplicationModuleInformation.of(basePackage).getDeclaredDependencies()` で宣言を読み、未宣言（OPEN_TOKEN）と spots::query 以外の spots への依存を失敗にする。UTF-8 でないフォームの値は Tomcat の InvalidParameterException が共通のハンドラで 500 になる（core の課題として記録）
 - 5.2: `./gradlew architectureDocs` は generated/ を消してから作り直す（Documenter の既定）。PlantUML 1.2026.9 を専用の configuration で、smetana 配置・SANDBOX・--disable-metadata で動かす（Graphviz 不要、外部サーバーなし）。生成後に改行を LF に揃える。モジュールを足したら生成し直してコミットする
 - 6.1: 地図の共通部品は core/base-map.js（createBaseMap、showJapan、JAPAN_BOUNDS、data-map-ready）。Leaflet は画面の scripts フラグメントで classic script として読み、自前の JS は ES モジュールで import する。bootRun で日本全体の地図・タイル・OSM の出典の表示をブラウザで確認済み。bootRun をサブエージェントに任せると止まりやすいので、親が時間を区切って行う
+- 6.2: フォームの地図は spots/spot-form-map.js の initSpotFormMap。状態は地図の要素の data-has-marker / data-arrow-deg / data-picking と、案内の hidden 属性で E2E から読める。方位指定のボタンは JS が動くまで hidden。ブラウザでクリック・ドラッグ・矢印・方位の指定・422 の再表示を確認済み

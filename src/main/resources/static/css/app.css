@@ -123,3 +123,64 @@ main {
     border: 1px solid var(--color-border);
     border-radius: 4px;
 }
+
+/* フォームの地図（spots/spot-form-map.js）。方位指定の操作と案内、方位の矢印 */
+
+.map-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin: -0.5rem 0 1rem;
+}
+
+.map-tools button[aria-pressed="true"] {
+    font-weight: bold;
+}
+
+.map-guidance {
+    margin: 0;
+    color: var(--color-muted);
+}
+
+#bearing-pick-guidance {
+    color: #b42318;
+}
+
+/* 方位指定のモードの間は、Leaflet のつかむカーソルより照準のカーソルを優先する */
+.map.map-picking,
+.map.map-picking.leaflet-grab {
+    cursor: crosshair;
+}
+
+/* 矢印は回転させた DivIcon。アイコンの中心が釣り場の位置で、北向きに描いた針を方位の角度だけ回す */
+.bearing-arrow {
+    background: none;
+    border: none;
+    pointer-events: none;
+}
+
+.bearing-arrow-needle {
+    position: absolute;
+    inset: 0;
+}
+
+.bearing-arrow-needle::before {
+    content: "";
+    position: absolute;
+    left: calc(50% - 2px);
+    top: 10px;
+    width: 4px;
+    height: calc(50% - 10px);
+    background: #1565c0;
+}
+
+.bearing-arrow-needle::after {
+    content: "";
+    position: absolute;
+    left: calc(50% - 8px);
+    top: 0;
+    border-left: 8px solid transparent;
+    border-right: 8px solid transparent;
+    border-bottom: 14px solid #1565c0;
+}

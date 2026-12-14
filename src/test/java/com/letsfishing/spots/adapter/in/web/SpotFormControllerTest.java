@@ -119,6 +119,109 @@ class SpotFormControllerTest {
                 .contains("「城ヶ島の磯」を削除します。よろしいですか？");
     }
 
+    // --- 地図（spots/spot-form-map.js。ブラウザの中の動きは E2E テストで確かめる） ---
+
+    @Test
+    void 新規のフォームではLeafletとフォームの地図を読み込み方位指定の操作と案内を置く() {
+        MvcTestResult result = mvc.get().uri("/spots/new").exchange();
+
+        assertThat(result).hasStatusOk();
+        assertFormMapWired(body(result));
+    }
+
+    @Test
+    void 編集のフォームでも現在の値から地図を作るスクリプトを読み込む() {
+        given(findSpots.findById(new SpotId(ID_A))).willReturn(Optional.of(savedSpotA()));
+
+        MvcTestResult result = mvc.get().uri("/spots/{id}/edit", ID_A).exchange();
+
+        assertThat(result).hasStatusOk();
+        // 地図は入力欄の値（35.1, 139.6, 225）からマーカーと矢印を戻す（要件 5.1）
+        assertThat(body(result))
+                .contains("value=\"35.1\"")
+                .contains("value=\"139.6\"")
+                .contains("value=\"225\"");
+        assertFormMapWired(body(result));
+    }
+
+    @Test
+    void 検証エラーの再表示でも地図を作るスクリプトを読み込む() {
+        MvcTestResult result = validPost("/spots", "seawardBearingDeg", "400").exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
+        // 再表示でも入力した位置と方位の欄の値から地図の状態を作る（要件 2.9）
+        assertThat(body(result)).contains("value=\"35.1\"").contains("value=\"400\"");
+        assertFormMapWired(body(result));
+    }
+
+    @Test
+    void 方位の計算とフォームの地図のスクリプトを配信する() {
+        String geo = staticText("/js/spots/geo.js");
+        assertThat(geo)
+                .contains("export function initialBearingDeg(from, to)")
+                // 大圏の初期方位を整数に丸めて 0〜359 に収める（要件 3.1、3.4）
+                .contains("Math.atan2(")
+                .contains("Math.round(")
+                .contains("% 360) + 360) % 360");
+
+        String formMap = staticText("/js/spots/spot-form-map.js");
+        assertThat(formMap)
+                .contains("export function initSpotFormMap(")
+                .contains("from \"/js/core/base-map.js\"")
+                .contains("import { initialBearingDeg } from \"/js/spots/geo.js\"")
+                // クリックで置き、ドラッグで動かす（要件 1.1、1.2）
+                .contains("draggable: true")
+                .contains("\"dragend\"")
+                .contains("toFixed(6)")
+                // 方位の矢印は回転させた DivIcon（要件 3.3）
+                .contains("L.divIcon(")
+                .contains("rotate(")
+                // E2E テストのための地図の状態
+                .contains("dataset.hasMarker")
+                .contains("dataset.arrowDeg")
+                .contains("dataset.picking")
+                // 利用者の入力を HTML として解釈させない
+                .doesNotContain("innerHTML")
+                .doesNotContain("bindPopup");
+
+        assertThat(staticText("/css/app.css")).contains(".bearing-arrow");
+    }
+
+    private void assertFormMapWired(String html) {
+        assertThat(html)
+                .containsSubsequence(
+                        "id=\"spot-form-map\"",
+                        "data-pick-button=\"bearing-pick\"",
+                        "data-pick-guidance=\"bearing-pick-guidance\"",
+                        "data-picking-hint=\"bearing-picking-hint\"",
+                        "<button type=\"button\" id=\"bearing-pick\"",
+                        "aria-pressed=\"false\"",
+                        "hidden",
+                        ">地図で方位を指定</button>",
+                        "id=\"bearing-pick-guidance\"",
+                        "hidden",
+                        ">先に地図で位置を指定してください</p>",
+                        "id=\"bearing-picking-hint\"",
+                        "hidden",
+                        ">地図上の海側の地点をクリックしてください。もう一度ボタンを押すと取り消します。</p>",
+                        "</footer>",
+                        "<link rel=\"stylesheet\" href=\"/webjars/leaflet/",
+                        "/dist/leaflet.css\"",
+                        "<script src=\"/webjars/leaflet/",
+                        "/dist/leaflet.js\"></script>",
+                        "<script type=\"module\">",
+                        "import { initSpotFormMap } from \"/js/spots/spot-form-map.js\";",
+                        "initSpotFormMap(document.getElementById(\"spot-form-map\"));",
+                        "</script>",
+                        "</body>");
+    }
+
+    private String staticText(String uri) {
+        MvcTestResult result = mvc.get().uri(uri).exchange();
+        assertThat(result).hasStatusOk();
+        return body(result);
+    }
+
     @Test
     void 存在しない釣り場の編集は見つからない旨と一覧への導線を404で出す() {
         given(findSpots.findById(new SpotId(ID_A))).willReturn(Optional.empty());
@@ -174,7 +277,8 @@ class SpotFormControllerTest {
 
         assertThat(result).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
         String html = body(result);
-        assertThat(countOccurrences(html, "地図で位置を指定してください")).isEqualTo(1);
+        // エラーの文言は1回だけ（方位指定の案内「先に地図で位置を指定してください」は別の文言として数えない）
+        assertThat(countOccurrences(html, ">地図で位置を指定してください<")).isEqualTo(1);
         assertThat(html).containsSubsequence("id=\"spot-form-map\"", "id=\"location-errors\"", "地図で位置を指定してください");
     }
 

@@ -10,11 +10,14 @@
   画面の作り:
   - 各項目は th:field で値とエラーの拒否値を戻す。エラーは項目の直後に出す
   - 緯度・経度のエラーは地図の直後（#location-errors）に1か所にまとめる。同じ文言は1回だけ出す（要件 2.3、2.4）
-  - 地図（#spot-form-map）の操作と矢印の描画は spots/spot-form-map.js（タスク 6.2）が、緯度・経度・方位の入力欄を読み書きして行う
+  - 地図（#spot-form-map）の操作と矢印の描画は spots/spot-form-map.js が、緯度・経度・方位の入力欄を読み書きして行う
+    （要件 1.1、1.2、2.9、3.3〜3.5、5.1）。入力欄と操作の要素は、地図の要素の data-* 属性に id で渡す
+  - 「地図で方位を指定」のボタンと案内は、スクリプトが動くまで hidden にしておく（スクリプトがないと使えない操作を出さない）
+  - Leaflet と地図のスクリプトは、この画面の scripts だけで読み込む
   - 編集では削除の操作（spots/fragments/delete-button）を置く（要件 6.1）
 */-->
 <html lang="ja" xmlns:th="http://www.thymeleaf.org"
-      th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{})}">
+      th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{::scripts})}">
 <head>
     <title th:with="heading=${spotId == null} ? #{spots.form.new.title} : #{spots.form.edit.title}"
            th:text="|${heading} - #{core.app.name}|">釣り場の新規登録 - LetsFishing</title>
@@ -38,7 +41,15 @@
             <p class="field-help" th:text="#{spots.form.location.help}">地図をクリックして位置を指定します。</p>
             <div id="spot-form-map" class="map"
                  data-latitude-input="latitude" data-longitude-input="longitude" data-bearing-input="seawardBearingDeg"
+                 data-pick-button="bearing-pick" data-pick-guidance="bearing-pick-guidance" data-picking-hint="bearing-picking-hint"
                  th:aria-label="#{spots.form.map.aria-label}"></div>
+            <div class="map-tools">
+                <button type="button" id="bearing-pick" aria-pressed="false" hidden th:text="#{spots.form.bearing.pick}">地図で方位を指定</button>
+                <p id="bearing-pick-guidance" class="map-guidance" role="status" hidden
+                   th:text="#{spots.form.bearing.pick.needs-position}">先に地図で位置を指定してください</p>
+                <p id="bearing-picking-hint" class="map-guidance" role="status" hidden
+                   th:text="#{spots.form.bearing.pick.hint}">地図上の海側の地点をクリックしてください。もう一度ボタンを押すと取り消します。</p>
+            </div>
             <div id="location-errors" th:if="${#fields.hasErrors('latitude') or #fields.hasErrors('longitude')}" role="alert">
                 <p th:each="err : ${#fields.errors('latitude')}" class="field-error" th:text="${err}">地図で位置を指定してください</p>
                 <p th:each="err : ${#fields.errors('longitude')}" th:unless="${#lists.contains(#fields.errors('latitude'), err)}"
@@ -92,5 +103,14 @@
         <button th:replace="~{spots/fragments/delete-button :: delete-button(spotId=${spotId}, spotName=${spotName})}"></button>
     </p>
 </main>
+<th:block th:ref="scripts">
+    <link rel="stylesheet" th:href="@{/webjars/leaflet/dist/leaflet.css}">
+    <script th:src="@{/webjars/leaflet/dist/leaflet.js}"></script>
+    <script type="module">
+        import { initSpotFormMap } from "/js/spots/spot-form-map.js";
+
+        initSpotFormMap(document.getElementById("spot-form-map"));
+    </script>
+</th:block>
 </body>
 </html>
