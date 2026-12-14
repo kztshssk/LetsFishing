@@ -29,7 +29,7 @@
   - _Requirements: 1.1, 1.2, 2.3, 3.4, 10.1, 10.2, 10.3_
 
 - [ ] 2. ドメイン
-- [ ] 2.1 (P) 要求の検証を作る
+- [x] 2.1 (P) 要求の検証を作る
   - 期間の順序、今日〜3 日後の範囲、日本周辺の範囲、地点コードの形式を、design の順序とエラーコードで検証する。今日は引数で受け取る
   - 境界（今日・3 日後、昨日・4 日後、緯度経度の両端、`AB`・`A1` と `ab`・`A`・`ABC`）を単体テストで確かめられる
   - _Boundary: ConditionsQueryRule_
@@ -150,3 +150,4 @@
 - 観測地点マスタは気象庁 2026 年版の一覧表の 239 地点（design の「約 200 件」は概数。最終検証で「約 240 件」に直す）。度・分から度への換算の確認は 5.2 で行う（1.2）
 - 外部データの見本（`src/test/resources/conditions/`）には `null` がない。値なしの扱いは 4.1・4.2 のテストの中で作る応答で確かめる。潮位表は ASCII・136 文字の固定長、空き枠は時刻 9999・潮位 999（1.3）
 - conditions の公開型 19 個は名前付きインターフェース `conditions::query` に入れた。spot-comparison は `allowedDependencies` に `"conditions::query"` を書く。名前なしのインターフェースも公開されたまま残る。最終検証で design.md「境界の約束」に `conditions::query` を記す（1.4）
+- 「3 日後」の上限は `ConditionsQueryRule.MAX_DAYS_AHEAD`（パッケージ内）にある。2.5 の `ForecastWindow` はこれを参照し、値を二重に持たない（2.1）
