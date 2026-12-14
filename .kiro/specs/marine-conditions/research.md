@@ -182,6 +182,23 @@
 - 気象庁の潮位表テキストの文字コード（ASCII の範囲で読めるか）と、実データの断片（フィクスチャ）
 - 2026 年版の掲載地点一覧表の全地点（地点記号、名称、緯度・経度の度分）
 
+### 確かめた結果（タスク 1.3）
+2026-12-15 07:54（Asia/Tokyo）に、布良（`MR`、34°55′N・139°50′E。Open-Meteo には `34.92, 139.83`）で、design の外部 API の表どおりに各 1 回問い合わせた。見本と問い合わせの URL は `src/test/resources/conditions/`（README.md）にある。
+
+- **Open-Meteo の応答の形（気象・海洋とも同じ）**
+  - 最上位は `latitude`、`longitude`、`generationtime_ms`、`utc_offset_seconds`（`32400`）、`timezone`（`"Asia/Tokyo"`）、`timezone_abbreviation`（`"GMT+9"`）、`elevation`、`hourly_units`、`hourly`
+  - `hourly` の各変数は数値の配列（`{unit, data}` の形ではない）。`time` も同じ長さの文字列の配列で、`start_date`〜`end_date` の 4 日で 96 個
+  - 時刻の書式は `"2026-12-15T00:00"`（地方時、秒とオフセットなし）。`LocalDateTime` でそのまま読める
+  - 単位は `hourly_units` にあり、`wind_speed_unit=ms` で `wind_speed_10m`・`wind_gusts_10m` は `"m/s"`、`precipitation` は `"mm"`、`weather_code` は `"wmo code"`、方向は `"°"`、波高・`sea_level_height_msl` は `"m"`、周期は `"s"`。本文は UTF-8（`°` を含む）
+  - `weather_code`・方向は整数（`29`）、ほかは小数（`7.74`）で表される
+  - 格子点の座標は最上位の `latitude`・`longitude`（数値）。気象予報は `34.9, 139.8125`、海洋予報は `34.958336, 139.79167` で、指定座標からそれぞれ約 2.7 km・約 5.5 km（大圏距離）離れた格子点が選ばれた。今回の見本には `null` はなかった（値なしの扱いは見本ではなく、テストの中で作る応答で確かめる）
+- **気象庁の潮位表テキスト**
+  - `Content-Type: text/plain; charset=UTF-8` だが、中身は ASCII の範囲だけ（0x80 以上のバイトなし）。改行は LF、ファイル末尾にも改行がある。US-ASCII でも UTF-8 でも同じに読める
+  - 1 年 365 行で、すべての行が 136 文字（改行を除く）。1 行が 1 日
+  - 列の位置は上の「気象庁の潮位表」の記述どおり。年月日は `261215` や `26 1 1`（各 2 文字で空白埋め）、満干の時刻も時・分が各 2 文字の空白埋め（`" 031"` は 0 時 31 分、`" 5 0"` は 5 時 0 分）
+  - 潮位は負の値があり（`-17`）、3 文字の中に符号が入る。隣の値と空白なしでつながる（`-17-10`）ので、列の位置で切り出す必要がある
+  - 空き枠は時刻 `9999`・潮位 `999` で、連続すると `9999999` の繰り返しになる。見本の 7 日（2026-12-13〜19）はすべて 3・4 組目が空き枠で、2026-12-19 は満潮が 1 回だけ（2〜4 組目が空き枠）
+
 ## 参照
 - [Open-Meteo Marine Weather API](https://open-meteo.com/en/docs/marine-weather-api) — 海洋予報の変数と `cell_selection`
 - [Open-Meteo（GitHub）](https://github.com/open-meteo/open-meteo) — API の仕様
