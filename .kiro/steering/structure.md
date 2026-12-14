@@ -1,6 +1,6 @@
 # プロジェクト構成
 
-> 新規プロジェクトのため、ここに書くのは採用予定の構成方針。ベースパッケージ名や詳細なパスは各 spec の design で確定させ、確定したらこのファイルと同期する。
+> ベースパッケージは `com.letsfishing`（spot-registry で確定）。詳細なパスは各 spec の design で確定させ、確定したらこのファイルと同期する。
 > 判断の理由・比較した案・見直す条件は ADR を正本とする（[ADR-0004](../../docs/adr/0004-feature-modules-hexagonal.md)、[ADR-0005](../../docs/adr/0005-three-domains-one-way-dependency.md)）。判断を変えるときは、先に ADR を書いてからこのファイルを同期する。
 
 ## 構成の考え方
@@ -18,7 +18,7 @@ roadmap の「境界の方針」に合わせて、変更される理由が異な
 ## ディレクトリのパターン
 
 ### 機能パッケージ
-**置き場所**: `src/main/java/<ベースパッケージ>/<feature>/`
+**置き場所**: `src/main/java/com.letsfishing/<feature>/`
 **目的**: 1つの領域に属するドメイン、ユースケース、アダプタ、組み立てを1か所にまとめる
 **例**:
 ```
@@ -34,7 +34,7 @@ conditions/
 
 ### 公開 API（パッケージの直下）
 **置き場所**: 各機能パッケージの直下
-**目的**: 他の領域から呼んでよい唯一の入口。入力 port（ユースケースの `interface`）と、受け渡しに使う `record`・列挙だけを直下に置く。サブパッケージは領域の内部とし、他の領域から参照しない。この規約は Spring Modulith の既定の考え方に合わせている
+**目的**: 他の領域から呼んでよい唯一の入口。入力 port（ユースケースの `interface`）と、受け渡しに使う `record`・列挙、公開する例外、入力の上限などの定数だけを直下に置く。他の領域に渡す型は Spring Modulith の名前付きインターフェース（例: `spots::query`）に絞る。サブパッケージは領域の内部とし、他の領域から参照しない。この規約は Spring Modulith の既定の考え方に合わせている
 **例**: `comparison` は自分の出力 port を通して、`spots` の入力 port から釣り場の一覧（座標、種別、方位）を、`conditions` の入力 port から時間別・日別の条件データを受け取る
 
 ### アダプタ
@@ -42,7 +42,7 @@ conditions/
 **目的**: 技術との接点をここに閉じ込める。外部 API のクライアントは `RestClient` を注入する形にし、取得と変換だけを行う
 
 ### テンプレートと静的ファイル
-**置き場所**: `src/main/resources/templates/<feature>/`、`src/main/resources/static/<feature>/`。共通レイアウトとフッターは `templates/` 直下の共通の場所に置く
+**置き場所**: `src/main/resources/templates/<feature>/`、`src/main/resources/static/js/<feature>/`（共通の部品は `static/js/core/`、スタイルは `static/css/`）。共通レイアウトとフッターは `templates/` 直下の共通の場所に置く
 **目的**: ページ全体と、htmx で差し替える部分 HTML（Thymeleaf のフラグメント）を分ける
 
 ### DB マイグレーション
@@ -74,8 +74,8 @@ import java.time.ZonedDateTime;
 
 import org.springframework.stereotype.Service;
 
-import <ベースパッケージ>.spots.FindSpotsUseCase;      // 他領域は公開 API だけを使う（出力アダプタの中で）
-import <ベースパッケージ>.conditions.HourlyConditions; // 他領域の受け渡し用 record は使ってよい
+import com.letsfishing.spots.FindSpotsUseCase;      // 他領域は公開 API だけを使う（出力アダプタの中で）
+import com.letsfishing.conditions.HourlyConditions; // 他領域の受け渡し用 record は使ってよい
 ```
 
 - 他の領域のサブパッケージ（ドメイン、アダプタ、エンティティ）は import しない

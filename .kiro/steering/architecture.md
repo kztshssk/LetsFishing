@@ -58,7 +58,7 @@ spots / conditions / comparison ──► core
 | `application` | ユースケースの実装と、出力 port（`interface`）の定義。ドメインを組み合わせ、出力 port を通して外部と話す | 上記に加え `domain` |
 | `adapter/in/<種別>` | 入力アダプタ。`web`（Spring MVC、Thymeleaf、htmx）。将来は `batch`、`lambda` など | 入力 port、受け渡し用の型、Spring |
 | `adapter/out/<種別>` | 出力アダプタ。`persistence`（JPA）、`external`（`RestClient` による外部 API）、`<他モジュール名>`（他モジュールの入力 port の呼び出し） | 出力 port、`domain`、Spring、JPA、AWS SDK |
-| `config` | 組み立て。ユースケースの実装を Bean として生成し、アダプタを出力 port に結び付ける。`@ConfigurationProperties` もここに置く | すべて |
+| `config` | 組み立て。ユースケースの実装を Bean として生成し、出力 port の実装を受け取って結び付ける。`@ConfigurationProperties` もここに置く。アダプタ（コントローラー、永続化アダプタ）は自身に Spring のステレオタイプ注釈を付けて Bean にしてよい | すべて |
 
 - **`domain` と `application` は素の Java にする**:
   - Spring（`org.springframework..`）、JPA（`jakarta.persistence..`）、HTTP クライアント、AWS SDK に依存しない
@@ -76,14 +76,14 @@ spots / conditions / comparison ──► core
 public interface SpotSource { List<SpotSummary> findComparisonTargets(); }
 
 // comparison/adapter/out/spots/SpotSourceAdapter.java — OK: 出力アダプタが spots の入力 port を呼ぶ
-import <ベースパッケージ>.spots.FindSpotsUseCase;
+import com.letsfishing.spots.FindSpotsUseCase;
 
 // comparison/application/CompareSpotsService.java — NG: ユースケースが他モジュールを直接呼ぶ
-import <ベースパッケージ>.spots.FindSpotsUseCase;               // 違反（出力 port を通す）
+import com.letsfishing.spots.FindSpotsUseCase;               // 違反（出力 port を通す）
 
 // conditions/domain/TidePhaseCalculator.java — NG: ドメインが Spring やアダプタに依存する
 import org.springframework.stereotype.Component;               // 違反（domain は素の Java）
-import <ベースパッケージ>.conditions.adapter.out.persistence.TideCacheRepository; // 違反
+import com.letsfishing.conditions.adapter.out.persistence.TideCacheRepository; // 違反
 ```
 
 ## 組み立てとライフサイクル
@@ -108,7 +108,8 @@ import <ベースパッケージ>.conditions.adapter.out.persistence.TideCacheRe
 | `domain` と `application` が素の Java であること | ArchUnit で、Spring・JPA・HTTP クライアント・AWS SDK への依存を禁止する（上の例外を除く） |
 | 他モジュールを出力 port 経由で呼ぶこと | ArchUnit で、他モジュールの型への依存を `adapter/out/<他モジュール名>` にだけ許可する |
 
-- 新しいモジュールを追加するときは、`allowedDependencies` の宣言と、上の検査が通ることを確認する
+- 新しいモジュールを追加するときは、`allowedDependencies` を必ず明示し（未宣言は `ModularityTest` で失敗する）、上の検査が通ることを確認する。他モジュールへの依存は名前付きインターフェース（例: `spots::query`）で宣言する
+- 他モジュールの型を参照してよいのは `adapter/out/<他モジュール名>` だけで、`config` からも参照しない（組み立ては出力 port の型で行う）
 - 検査のテストは `core` の spec（spot-registry）で最初に用意し、以降のモジュールはそれに乗る
 - モジュール構成の図は手書きせず、Spring Modulith の `Documenter` で `docs/architecture/generated/` に生成する（`./gradlew architectureDocs`）。モジュールや依存を変えたら、生成し直して同じ変更でコミットする
 

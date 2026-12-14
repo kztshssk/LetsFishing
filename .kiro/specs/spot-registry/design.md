@@ -208,7 +208,7 @@ src/main/java/com/letsfishing/
     │       ├── SpotJpaRepository.java # Spring Data のリポジトリ
     │       └── SpotPersistenceAdapter.java # SpotRepository の実装、例外の変換
     └── config/
-        └── SpotsConfig.java       # ユースケースの Bean、NavigationItem の登録
+        └── SpotsConfig.java       # ユースケースの Bean、NavigationItem の登録（永続化アダプタは @Component で自身が Bean になり、ここでは SpotRepository として受け取る）
 
 src/main/resources/
 ├── application.yml                # 共通の設定（下の「設定」を参照）
@@ -254,6 +254,13 @@ src/e2eTest/java/com/letsfishing/spots/
 
 ### 変更するファイル
 - `.gitignore` — Gradle の出力（`build/`、`.gradle/`）と Playwright の出力を無視する（既にあれば変更しない）
+
+### 実装で追加したファイル（実装後に同期）
+上の計画に加えて、実装の中で次を足した。どれも計画の責務の範囲内で、境界は変えていない。
+- **テンプレート**: `templates/spots/fragments/delete-button.html`（一覧と編集画面で共有する削除の操作）、`templates/error/4xx.html`（404 以外の要求の誤り）
+- **テスト（src/test）**: `LetsFishingApplicationTests`、`core/web/ErrorPagesTest`（実サーバーでのエラー画面。MockMvc ではエラーの転送を再現できない）、`core/web/RequestIdFilterTest`、core の値と設定の単体テスト、`spots/` の公開 API の単体テスト、`spots/SpotsApplicationIntegrationTest`（アプリ全体の起動）、`SpotPersistenceAdapterFailureTest`（例外の変換）、`SpotPersistenceRestartTest`（再起動しても保持、8.6）
+- **E2E（src/e2eTest）**: `e2e/E2ETestBase`（外部への要求の遮断とタイルのスタブ）と、流れごとに分けた `SpotRegistrationE2ETest`、`SpotListE2ETest`
+- **ビルド**: `generateArchitectureDocs`・`architectureDocs`（PlantUML の専用の configuration）、`playwrightInstall`・`e2eTest`。e2e のソースのコンパイルは `check` に含める
 
 ## システムの流れ
 
@@ -795,6 +802,8 @@ steering の error-handling.md に従う。この機能に固有の点だけを�
 | 名前の重複（2.2） | 業務ルールの違反 | 422、名前欄のエラーとして再表示（他の入力の誤りとまとめて出す） | DEBUG |
 | 編集・切り替え・削除の対象がない（5.4、6.4） | 業務ルールの違反 | 404 の画面か部分 HTML。削除だけは一覧へ移って告知を出す | DEBUG |
 | 保存の失敗（1.8） | 想定外の失敗（例外として扱う） | 503、「保存できませんでした」と入力値付きでフォームを再表示 | ERROR（フォームのコントローラーで1回） |
+| 入力の誤りの再表示の途中での読み出しの失敗（名前の使用可否の判定、編集の再表示での読み直し） | 想定外の失敗 | 500、共通のエラー画面（読み出しの失敗は変換しない方針どおり。1.8 は保存の失敗だけを対象にする） | ERROR（共通のハンドラで1回） |
+| 値の型が合わない、UTF-8 として読めない値 | 入力の誤り | 400、共通レイアウトの `error/4xx`（core の共通のハンドラ） | DEBUG |
 | 読み出しの失敗、その他の例外 | 想定外の失敗 | 500、共通のエラー画面か部分 HTML（要求 ID だけ） | ERROR（共通のハンドラで1回） |
 | 存在しない画面（8.9） | – | 404、共通レイアウトの中の案内 | なし |
 

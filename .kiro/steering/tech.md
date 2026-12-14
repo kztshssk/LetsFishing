@@ -1,6 +1,6 @@
 # 技術スタック
 
-> 新規プロジェクト（2026-12-12 時点でコードなし）。以下は roadmap の採用方針に基づく方針。実装が始まったら `/kiro-steering` で実態と同期する。
+> 2026-12-14 時点で spot-registry（`core` と `spots`）を実装済み。版は Gradle のビルドスクリプトを正本とし、ここには判断に影響するものだけを書く。
 > 判断の理由・比較した案・見直す条件は ADR を正本とする（[ADR-0002](../../docs/adr/0002-server-side-rendering.md)、[ADR-0003](../../docs/adr/0003-java-spring-boot.md)、[ADR-0006](../../docs/adr/0006-server-side-fetch-and-db-cache.md)、[ADR-0007](../../docs/adr/0007-tide-source-separation.md)、[ADR-0010](../../docs/adr/0010-ecs-fargate.md)、[ADR-0011](../../docs/adr/0011-rds-postgresql-single-az.md)、[ADR-0015](../../docs/adr/0015-no-authentication.md)、[ADR-0017](../../docs/adr/0017-playwright-e2e-for-map-ui.md)）。判断を変えるときは、先に ADR を書いてからこのファイルを同期する。
 
 ## アーキテクチャ
@@ -19,6 +19,7 @@
 - **画面**: Thymeleaf + htmx。地図は Leaflet + OpenStreetMap タイル
 - **データベース**: PostgreSQL（本番は Amazon RDS、ローカルは Docker）
 - **ビルド**: Gradle（Kotlin DSL、Gradle Wrapper を同梱する）
+- **確定した主な版**: Java 25、Spring Boot 4.1.x（Spring Modulith 2.1.x と組み合わせる。Boot 4.2 へは Modulith 2.2 の GA を確かめてから上げる）、htmx 2.0.x、Leaflet 1.9.4（htmx と Leaflet は WebJars で配る）、PostgreSQL 17
 
 ## 主なライブラリ
 
@@ -39,7 +40,7 @@
 - 区分値（釣り場の種別など）は `enum` にする
 
 ### コード品質
-- Spotless でフォーマットを統一する（ルールは spot-registry の design で決める）
+- Spotless でフォーマットを統一する。palantir-java-format、使っていない import の削除、ワイルドカード import の禁止、行末の空白の削除、ファイル末尾の改行（`*.gradle.kts` にも適用）
 - スコア計算、潮回りの算出、固定長のパースなどのドメインロジックは、Spring に依存しない純粋なクラス・メソッドにし、I/O から分ける
 
 ### テスト
@@ -64,7 +65,8 @@
 ```bash
 # 開発サーバー:   ./gradlew bootRun
 # テスト:         ./gradlew test
-# E2E テスト:     ./gradlew e2eTest
+# E2E テスト:     ./gradlew e2eTest（初回は playwrightInstall で Chromium を取得する）
+# 構成図の生成:   ./gradlew architectureDocs
 # フォーマット確認: ./gradlew spotlessCheck
 # ビルド:         ./gradlew build
 ```
