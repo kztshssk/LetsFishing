@@ -1,7 +1,7 @@
 # 実装計画
 
 - [ ] 1. 基盤: モジュール、設定、保存領域、外部データの見本、公開 API
-- [ ] 1.1 conditions モジュールと設定値を用意する
+- [x] 1.1 conditions モジュールと設定値を用意する
   - `conditions` を `core` だけに依存するモジュールとして宣言し、`spots` に依存しないことを規約の検査で確かめる
   - 天文計算のライブラリ（commons-suncalc 3.x）を依存に加える
   - design の「ConditionsProperties」の表のキーと既定値を設定に置き、`@Validated` で起動時に検証する。組み立てのクラス（ConditionsConfig）を作って設定を有効にし、ユースケースに渡す素の Java の設定値（ConditionsSettings）に変える
@@ -143,3 +143,7 @@
   - tech.md に天文計算のライブラリを記す
   - 文書の項目名と公開 API の record の項目名が一致し、生成し直した図に `conditions` と `core` への依存が描かれている
   - _Requirements: 6.3, 10.1, 10.2_
+
+## Implementation Notes
+- Testcontainers のテストには Docker が要る。この環境では Rancher Desktop を起動してから `./gradlew test` を流す（1.1）
+- `ConditionsSettings` は業務の 6 値だけを持つ。時間切れと接続先 URL は `ConditionsProperties` から直接読み、6.1 で RestClient とアダプタの組み立てに使う（1.1）

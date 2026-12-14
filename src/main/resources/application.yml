@@ -39,3 +39,22 @@ letsfishing:
   web:
     # トップページ（/）の遷移先
     home-path: /spots
+  conditions:
+    # 気象・波の予報の保存期間（1〜3 時間）
+    forecast-ttl: 2h
+    # 再取得に失敗したとき、保存期間切れの予報を使ってよい期間（保存期間より長くする）
+    stale-allowance: 12h
+    # 取得に失敗した後、同じソースに問い合わせを控える期間
+    failure-backoff: 5m
+    # 潮位表が掲載されていないことを記録しておく期間
+    tide-not-found-ttl: 24h
+    # 波の格子点を遠方とみなす距離（km）
+    wave-grid-warning-distance-km: 5
+    # 最寄りの潮位観測地点として選ぶ上限の距離（km）
+    station-max-distance-km: 50
+    # 外部 API の接続と読み取りの時間切れ
+    http-timeout: 10s
+    # 外部 API の接続先。テストでは差し替える
+    weather-base-url: https://api.open-meteo.com
+    marine-base-url: https://marine-api.open-meteo.com
+    jma-base-url: https://www.data.jma.go.jp

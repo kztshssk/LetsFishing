@@ -47,6 +47,17 @@ class ModularityTest {
                         SpotType.class.getName());
     }
 
+    /** conditions は core だけに依存し、spots には依存しない（marine-conditions 要件 1.7）。 */
+    @Test
+    void conditionsはcoreだけを許可しspotsに依存しない() {
+        ApplicationModule conditions = MODULES.getModuleByName("conditions").orElseThrow();
+        ApplicationModule spots = MODULES.getModuleByName("spots").orElseThrow();
+
+        assertThat(declaredDependencies(conditions)).containsExactly("core");
+        assertThat(conditions.isOpen()).isFalse();
+        assertThat(conditions.getDirectDependencies(MODULES).contains(spots)).isFalse();
+    }
+
     /**
      * Spring Modulith 2.1 では、名前付きでない直下の型（{@code ManageSpotsUseCase} など）が「名前なしのインターフェース」として公開されたまま残る。
      * {@code allowedDependencies} を宣言しないモジュールや {@code "spots"} と宣言したモジュールは書き込み側にも依存できてしまうので、宣言そのものを検査する。
