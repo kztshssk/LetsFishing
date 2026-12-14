@@ -21,6 +21,9 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 
 /**
  * 存在しない画面と想定外の失敗の画面の検査（要件 8.9、steering の error-handling.md「画面への出し方」「ログ」）。
@@ -131,6 +134,51 @@ class ErrorPagesTest {
         assertThat(response.statusCode()).isEqualTo(405);
     }
 
+    @Test
+    void 型の合わない要求の値は500にせず共通レイアウトの400の画面を出しERRORのログを出さない(CapturedOutput output) throws Exception {
+        HttpResponse<String> response = get("/test/number?value=abc", false, null);
+
+        assertBadRequestPage(response);
+        assertThat(output.getAll()).doesNotContain("ERROR");
+    }
+
+    @Test
+    void UTF8として読めないフォームの値は500にせず400の画面を出す(CapturedOutput output) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(uri("/test/echo"))
+                .header("Accept", "text/html")
+                .header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                .POST(HttpRequest.BodyPublishers.ofString("value=%FF%FE"))
+                .build();
+
+        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertBadRequestPage(response);
+        assertThat(output.getAll()).doesNotContain("ERROR");
+    }
+
+    @Test
+    void 必須の値がない要求も既定の処理の400を共通レイアウトの画面で出す() throws Exception {
+        HttpResponse<String> response = get("/test/number", false, null);
+
+        assertBadRequestPage(response);
+    }
+
+    private static void assertBadRequestPage(HttpResponse<String> response) {
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body())
+                .containsSubsequence(
+                        "<header class=\"site-header\">",
+                        "<main",
+                        "リクエストの内容を処理できませんでした",
+                        "href=\"/\"",
+                        "</main>",
+                        "<footer",
+                        "© OpenStreetMap contributors",
+                        "</footer>")
+                .doesNotContain("Whitelabel")
+                .doesNotContain("Exception");
+    }
+
     private HttpResponse<String> get(String path, boolean htmx, String traceId)
             throws IOException, InterruptedException {
         HttpRequest.Builder builder =
@@ -161,6 +209,18 @@ class ErrorPagesTest {
         @GetMapping("/test/failing")
         String failing() {
             throw new IllegalStateException(SECRET_DETAIL);
+        }
+
+        @GetMapping("/test/number")
+        @ResponseBody
+        String number(@RequestParam int value) {
+            return "value=" + value;
+        }
+
+        @PostMapping("/test/echo")
+        @ResponseBody
+        String echo(@RequestParam String value) {
+            return "value=" + value;
         }
     }
 }
