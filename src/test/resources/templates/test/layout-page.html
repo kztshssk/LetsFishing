@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{::scripts})}">
+<head>
+    <title>テストの画面 - LetsFishing</title>
+</head>
+<body>
+<main id="test-main">
+    <p>テストの本文</p>
+</main>
+<th:block th:ref="scripts">
+    <script src="/test-page.js"></script>
+</th:block>
+</body>
+</html>

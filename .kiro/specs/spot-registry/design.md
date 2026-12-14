@@ -1,715 +1,860 @@
-# Design Document: spot-registry
+# 技術設計書: spot-registry
 
-## Overview
-**Purpose**: 本機能は、自分と少人数の釣り仲間に、比較の起点となる「候補釣り場」の共有リストを提供する。PC ブラウザで地図をクリックして釣り場を登録・編集・削除し、同じサーバーにアクセスする全員が同じ一覧を見る。
+## 概要
 
-**Users**: 釣行先を検討する利用者が、釣り場の登録・整理と、比較対象の選択に使う。後続機能（marine-conditions、spot-comparison）の開発者は、本機能の公開サービスから釣り場データを読み取る。
+**目的**: 釣り場レジストリは、自分と少人数の釣り仲間に、1〜3日先の釣行先を比較する起点となる「候補釣り場」の一覧を提供する。釣り場はサーバーに保存し、同じサーバーを見る全員が同じ一覧を共有する。
 
-**Impact**: コードのない新規プロジェクトに、FastAPI アプリの骨格、SQLite の初期化、共通レイアウト（ヘッダー・出典フッター）、機能モジュールの登録の仕組みを最初に導入する。後続機能はこの土台に自分のテーブル・画面・出典を追加する。
+**利用者**: 利用者は PC のブラウザで、地図をクリックして釣り場を登録し、海側の方位を地図で指定し、一覧と地図で候補を確かめる。後続の機能（marine-conditions、spot-comparison）の開発者は、公開 API の入力 port から釣り場の一覧と属性を読み取る。
 
-### Goals
-- 釣り場の CRUD と、地図による位置・海側の方位の入力（要件 1〜6）
-- 他機能が釣り場を DTO として読み取れる安定した公開サービス（要件 7）
-- 全機能が共有するアプリ基盤と、後続機能のための明示的な拡張点（要件 8）
+**影響**: コードのない状態から、アプリの骨格（Gradle、Spring Boot、DB の初期化、共通レイアウト、出典表示、エラーの扱い、規約の検査）を作る。後続の機能はこの骨格の上に、自分のモジュールを足すだけで画面を追加できる。
 
-### Non-Goals
-- 気象・潮汐の取得、観測地点マスタ、最寄り観測地点の選択（marine-conditions）
-- スコア算出・比較画面（spot-comparison）
-- 認証・権限、写真、釣果、釣り場の自動列挙
-- スキーマのマイグレーション基盤（列変更が必要になった時点で検討）
+### 目標
+- 釣り場の登録・編集・削除・一覧・地図表示を、要件 1〜6 のとおりに提供する
+- 他のモジュールに、保存方法に依存しない読み取りの入力 port（`FindSpotsUseCase`）を提供する（要件 7）
+- すべての画面で使う共通レイアウト、出典表示、エラーの見せ方、DB の初期化、規約の検査を用意する（要件 8 と steering）
 
-## Boundary Commitments
+### 対象外
+- 釣り場の自動列挙、写真、釣果の記録、利用者ごとの権限と認証
+- 気象・潮汐データの取得、潮位観測地点コードの実在の確認、最寄りの観測地点の選択（marine-conditions が担当）
+- スコアの算出と比較の表示（spot-comparison が担当）
+- AWS のインフラ（CDK）と CI/CD のワークフロー。アプリ側の設定（ヘルスチェック、終了処理、相対リダイレクト、構造化ログ）だけをこの spec で用意する
+- 同時に編集したときの競合の検出（後勝ちにする）
 
-### This Spec Owns
-- **釣り場データ**: 釣り場エンティティ（`spots` テーブル）とその唯一の書き込み経路。名前の一意性、座標範囲、方位、観測地点コードの形式の検証ルール
-- **釣り場 UI**: 一覧（表＋地図）、新規登録・編集フォーム、比較対象フラグの切り替え、削除。地図での位置指定・方位指定の JS
-- **公開サービス契約**: `app.spots.service` の読み取り関数と、`SpotDTO` / `SpotType`（`app.spots.models`）
-- **アプリ共通基盤（`app/core`）**: 設定（環境変数接頭辞の規約を含む）、ロギング設定 `configure_logging`、DB エンジン・セッション・共通 `Base`・`TZDateTime`・`init_db`、Asia/Tokyo の時刻ユーティリティ（全機能が使う唯一の時計 `now_jst()`）、日本周辺の地理定数（`app/core/geo.py`）、共通レイアウト（ヘッダー・ナビ・出典フッター・404）、テンプレート環境、`FeatureModule` による機能登録の仕組み（起動・終了フック）、アプリファクトリ `create_app`
-- **必須出典の表示と出典定義の唯一の正本**: OSM / Open-Meteo / 気象庁の3件を常に表示するフッター。出典の文言・URL・ライセンス表記は `app/core/layout.py` の `REQUIRED_ATTRIBUTIONS`（キー `osm` / `open_meteo` / `jma`）だけで定義する
-- **`pyproject.toml`**: 本 spec が作成する。後続 spec は依存の追加のみ行う（例: marine-conditions は httpx を実行時依存へ移し、astral・respx を追加し、anyio の pytest プラグインを使う）
+## 境界の約束
 
-### Out of Boundary
-- 潮位観測地点コードの存在確認・最寄り地点の自動選択・存在しないコードの扱い（marine-conditions）
-- 外部 API（Open-Meteo、気象庁）へのアクセス、キャッシュテーブル（marine-conditions）
-- 比較・採点・比較画面、比較画面のナビ項目（spot-comparison）
-- 他機能のテーブル定義・ルーター・テンプレートの中身（各機能が自分の `FeatureModule` で登録する）
+### この spec が持つもの
+- **`spots` モジュール**: 釣り場の集約、その永続化（`spot` テーブル）、登録・編集・削除・一覧・地図の画面
+- **公開 API**: `FindSpotsUseCase`、`ManageSpotsUseCase`、受け渡し用の `SpotView`、`SpotDraft`、`SpotId`、`SpotType`、`SpotConstraints`、業務例外（`SpotNotFoundException`、`DuplicateSpotNameException`）、`SpotStorageException`
+  - このうち他のモジュールに渡すのは、名前付きインターフェース `spots::query`（`FindSpotsUseCase`、`SpotView`、`SpotId`、`SpotType`）だけ。書き込みの入力 port とその入力・例外は、`spots` の中の入力アダプタだけが使う
+- **`core` モジュール（共有の土台）**: 起動クラス、共通レイアウトとフッター（出典表示）、ナビゲーションの登録口、`/` のリダイレクト、404 と 5xx の画面、想定外の例外の共通ハンドラ、要求 ID のフィルタ、htmx の共通設定、地図の共通部品（`base-map.js`）、共有の値（`Coordinates`、`BusinessException`、`AppTime`）、`Clock` の Bean
+- **プロジェクトの土台**: Gradle の構成、Spotless のルール、Flyway の初期化、ローカルの PostgreSQL（Docker Compose）、Spring のプロファイル（`local`、`prod`）、規約の検査のテスト（Spring Modulith、ArchUnit）、Testcontainers の共通設定、E2E テストのタスク
 
-### Allowed Dependencies
-- `app.spots` → `app.core` のみ。`app.conditions` / `app.comparison` を import しない
-- `app.core` は機能パッケージを import しない（例外は composition root の `app/main.py` が `feature.py` を import することだけ）
-- 他機能 → `app.core`（`db`、`time`、`geo`、`layout`、`features`、`templating`、`config` など）は自由に import してよい。例: marine-conditions は `REQUIRED_ATTRIBUTIONS` から自分の出典定数を組み立て、`app.core.geo` の範囲・コード形式を検証に使う
-- 他機能 → `app.spots.service`（読み取り関数）と `app.spots.models`（DTO・列挙型）のみ。`app.spots.orm` / `router` / `schemas` は非公開
-- 外部: FastAPI、SQLAlchemy 2.x、Pydantic v2、pydantic-settings、Jinja2、python-multipart、ブラウザで読み込む Leaflet 1.9.4 / htmx 2.0.4 / OSM タイル
+### 対象外
+- 外部 API の取得とキャッシュ、観測地点コードの実在の確認（marine-conditions）
+- 比較対象の釣り場をどう並べ、どう採点するか（spot-comparison）。`spots` は比較対象フラグを保存して返すだけ
+- `core` に機能固有の画面やロジックを置くこと。`core` に置いてよいのは、素の共有の値、画面の骨格、横断的なフィルタとハンドラ、地図の共通部品だけ
+- インフラのコードと CI/CD のワークフロー（別の作業で扱う）
 
-### Revalidation Triggers
-- `SpotDTO` のフィールド追加・名前変更・型変更、`SpotType` の値の追加・変更（spot-comparison、marine-conditions）
-- 公開サービス関数のシグネチャ変更、並び順（名前順）の変更
-- `tide_station_override` の形式ルール（英数字2文字）の変更、`app/core/geo.py` の定数（`JAPAN_LAT_RANGE` / `JAPAN_LON_RANGE` / `TIDE_STATION_CODE_PATTERN`）の名前・値の変更（marine-conditions）
-- `FeatureModule` のフィールド、`StartupHook` / `ShutdownHook` のシグネチャ、lifespan でのフックの実行順序・失敗時の扱い、`create_app` / `init_db` / `get_session` / `session_scope` / `Base` / `TZDateTime` の契約変更（全機能）
-- `REQUIRED_ATTRIBUTIONS` のキー（`osm` / `open_meteo` / `jma`）・文言の変更（marine-conditions が出典定数の組み立てに使う）
-- `app.core.time` の `JST` / `now_jst()`、`configure_logging()` の対象ロガー、環境変数接頭辞の規約（`LETSFISHING_` / `LETSFISHING_<FEATURE>_`）の変更（全機能）
-- トップページ `/` のリダイレクト先の変更（spot-comparison が比較画面をトップにしたい場合は本 spec の `app/main.py` 変更として調整する）
-- スキーマ作成方式の変更（`create_all` → マイグレーションツール）
+### 許可する依存
+- `spots` → `core`（`@ApplicationModule(allowedDependencies = "core")`）
+- `core` → なし（機能モジュールに依存しない）
+- 後続のモジュール → `spots::query` だけ（例: spot-comparison の `package-info.java` は `allowedDependencies = {"core", "spots::query"}`）。`ManageSpotsUseCase` などへの依存は Spring Modulith の `verify()` で違反になる
+  - ただし Spring Modulith 2.1 では、名前付きでない直下の型（`ManageSpotsUseCase` など）は「名前なしのインターフェース」として公開されたまま残る（タスク 3.1 で確認）。`allowedDependencies` を宣言しないモジュールや `"spots"` と宣言したモジュールからは、書き込み側にも依存できてしまう
+  - そのため `ModularityTest` で、`core` 以外のすべてのモジュールが `allowedDependencies` を明示していること、`spots` への依存を宣言するなら `spots::query` だけであることを確かめる
+- `spots` の `domain` と `application` → 公開 API、`core` の素の値、JDK、SLF4J、JSpecify、`jakarta.transaction.Transactional`、jMolecules の注釈
+- `spots` のアダプタ → Spring、JPA、Thymeleaf、Jackson
+- ブラウザ → 同じオリジンの WebJars（htmx、Leaflet）と、OSM のタイルサーバー（`tile.openstreetmap.org`）
 
-## Architecture
+### 再検証が必要になる変更
+- `SpotView`、`SpotType` の識別子（`breakwater` など）、`SpotId` の形、並び順（名前順）、観測地点コードの「なし」の表し方（`null`）を変えるとき — marine-conditions と spot-comparison
+- `FindSpotsUseCase` のメソッドや、名前付きインターフェース `spots::query` に含める型を変えるとき — spot-comparison の出力アダプタと `allowedDependencies`
+- 共通レイアウトのフラグメントの引数、`NavigationItem`、htmx の共通設定、エラーの部分 HTML の形を変えるとき — 画面を持つすべての後続の機能
+- `core` の共有の値（`Coordinates`、`BusinessException`、`AppTime`）を変えるとき — すべてのモジュール
+- 規約の検査のテスト（Modulith、ArchUnit のルール）を変えるとき — すべてのモジュール
+- アーキテクチャの図の生成（`./gradlew architectureDocs`、出力先 `docs/architecture/generated/`）を変えるとき — すべてのモジュールと deployment（CI の差分の確認。ADR-0018）
+- 静的ファイルのパス（`/css`、`/js`、`/webjars`）を変えるとき — deployment（CloudFront のキャッシュの対象）
+- E2E テストのタスク（`./gradlew e2eTest`）の名前や前提（ブラウザ、Docker）を変えるとき — deployment（CI のプルリクエストの手順。ADR-0017）
 
-### Architecture Pattern & Boundary Map
-機能パッケージ（feature-first）＋薄いレイヤー（router → service → ORM）。composition root の `app/main.py` が各機能の `FeatureModule` をアプリに組み込む。
+## アーキテクチャ
+
+### アーキテクチャの方式と境界
 
 ```mermaid
 graph TB
-    Browser --> Router
-    Browser --> OsmTiles
-    subgraph spots
-        Router[spots router] --> Schemas[spots schemas]
-        Router --> Service[spots service]
-        Service --> Models[spots models DTO]
-        Service --> Orm[spots orm]
-        SpotsFeature[spots feature] --> Router
-    end
+    Browser[Browser htmx Leaflet]
+    OSM[OSM tile server]
+
     subgraph core
-        AppFactory[create_app] --> Layout[layout registry]
-        AppFactory --> Db[db]
-        AppFactory --> Templating[templating]
-        Orm --> Db
-        Router --> Templating
+        Layout[Common layout and footer]
+        Nav[NavigationRegistry]
+        Errors[GlobalExceptionHandler and error pages]
+        ReqId[RequestIdFilter]
+        BaseMap[base-map js]
     end
-    Main[app main] --> AppFactory
-    Main --> SpotsFeature
-    Comparison[comparison future] --> Service
-    Conditions[conditions future] --> Db
+
+    subgraph spots
+        subgraph adapter_in_web
+            ListCtl[SpotListController]
+            FormCtl[SpotFormController]
+        end
+        subgraph public_api
+            FindUC[FindSpotsUseCase]
+            ManageUC[ManageSpotsUseCase]
+        end
+        subgraph application
+            FindSvc[FindSpotsService]
+            ManageSvc[ManageSpotsService]
+            Repo[SpotRepository port]
+        end
+        Domain[domain Spot and value objects]
+        subgraph adapter_out_persistence
+            PersistAd[SpotPersistenceAdapter]
+        end
+    end
+
+    DB[(PostgreSQL spot table)]
+    Downstream[marine-conditions and spot-comparison]
+
+    Browser --> ListCtl
+    Browser --> FormCtl
+    Browser --> OSM
+    ListCtl --> FindUC
+    ListCtl --> ManageUC
+    FormCtl --> ManageUC
+    FormCtl --> FindUC
+    FindSvc -.-> FindUC
+    ManageSvc -.-> ManageUC
+    FindSvc --> Domain
+    ManageSvc --> Domain
+    FindSvc --> Repo
+    ManageSvc --> Repo
+    PersistAd -.-> Repo
+    PersistAd --> DB
+    Downstream --> FindUC
+    ListCtl --> Layout
+    FormCtl --> Layout
+    Layout --> Nav
 ```
 
-**Architecture Integration**:
-- Selected pattern: 機能パッケージ＋薄いレイヤー。釣り場は単一集約で CRUD 中心のため、リポジトリ層は設けず service が `Session` を直接使う
-- Domain boundaries: 書き込みは `app.spots.service` 経由のみ。他機能へは DTO だけを返す
-- New components rationale: core の各コンポーネントは後続機能が共有する土台。`FeatureModule` は並行実装時に共通コードの編集を1行に限定するため
-- Steering compliance: 単位付き命名（`sea_bearing_deg`）、Asia/Tokyo aware datetime（`TZDateTime`）、境界で DTO、`comparison → spots/conditions` の一方向依存
+- **方式**: 機能モジュール × ヘキサゴナル（steering の architecture.md のとおり）。点線は「実装する」
+- **境界**: 他のモジュールから使えるのは `spots` の直下（公開 API）のうち、名前付きインターフェース `spots::query` に含めた読み取りの型だけ。`core` は開いたモジュール（`@ApplicationModule(type = Type.OPEN)`）にし、サブパッケージ（`core.web` など）も参照できるようにする
+- **依存の向き**（左にあるものだけに依存してよい）:
+  `core の値` → `spots の公開 API` → `domain` → `application` → `adapter`（in / out） → `config`
+- **steering との整合**: ドメインとユースケースは素の Java。ユースケースの実装は `config` で `@Bean` として生成する。JPA のエンティティは永続化アダプタの外に出さない
 
-**Dependency direction（違反はレビューでエラー扱い）**:
-`core.config` → `core.logging_config` → `core.time` → `core.geo` → `core.db` → `core.layout` → `core.features` → `core.templating` → `core.app_factory` → `spots.models` → `spots.orm` → `spots.schemas` → `spots.service` → `spots.router` → `spots.feature` → `app.main`。各モジュールは左側のモジュールだけを import する。
+### 技術スタック
 
-### Technology Stack
+| 層 | 採用するもの / 版 | この機能での役割 | 備考 |
+|---|---|---|---|
+| 画面 | Thymeleaf（Spring Boot 管理）、htmx 2.0.x、Leaflet 1.9.4 | ページと部分 HTML、比較対象フラグの切り替えと削除、地図の操作 | htmx と Leaflet は WebJars で配る（`webjars-locator-lite`） |
+| サーバー | Java 25、Spring Boot 4.1.x（Spring MVC）、Spring Modulith 2.1.x | 画面、ユースケース、モジュールの境界 | Boot 4.2 は Modulith 2.2 の GA を待って上げる |
+| 検証 | Bean Validation（Hibernate Validator） | フォームの入力の検証 | 文言は `i18n/*.properties` |
+| データ | PostgreSQL 17、Spring Data JPA、Flyway | `spot` テーブル、マイグレーション | `ddl-auto=validate`、`open-in-view=false` |
+| 規約の検査 | Spring Modulith（test）、ArchUnit、jMolecules（hexagonal、archunit） | モジュールの依存とヘキサゴナルの向きの検査 | |
+| テスト | JUnit 5、AssertJ、Testcontainers 2.x（PostgreSQL）、Playwright for Java | 単体、永続化、Web、E2E | E2E は `./gradlew e2eTest` で別に実行する |
+| ビルド | Gradle 9（Kotlin DSL、Wrapper）、Spotless（palantir-java-format） | ビルドとフォーマット | |
+| アーキテクチャの図 | Spring Modulith の `Documenter`、PlantUML（SVG への変換） | モジュール間の依存の図と Canvas をコードから生成する | `./gradlew architectureDocs`。ADR-0018 |
+| 実行環境 | Spring Boot Actuator、Docker Compose（ローカル） | ヘルスチェック、ローカルの PostgreSQL の起動 | |
 
-| Layer | Choice / Version | Role in Feature | Notes |
-|-------|------------------|-----------------|-------|
-| Frontend | Jinja2 3.1 系、htmx 2.0.4、Leaflet 1.9.4（unpkg、SRI 付き） | サーバー描画、部分更新、地図 | ビルド工程なし |
-| Map tiles | OSM 標準タイル `https://tile.openstreetmap.org/{z}/{x}/{y}.png` | 地図背景 | 先読み・オフライン保存プラグインは使わない |
-| Backend | Python 3.12+、FastAPI（0.115 以上）、uvicorn、python-multipart | HTTP、フォーム受信 | 同期エンドポイント |
-| Validation / Config | Pydantic v2、pydantic-settings 2.x | 入力検証、DTO、設定 | |
-| Data | SQLite（ファイル）、SQLAlchemy `>=2.0,<2.2`（同期） | 永続化 | 採用理由は「Key Decision: ORM」 |
-| Dev | uv、pytest、httpx（TestClient）、ruff。任意: pytest-playwright | テスト・Lint | `pyproject.toml` は本 spec が作成。後続 spec が依存を追加する（marine-conditions: httpx を実行時依存へ移動、astral・respx を追加、anyio の pytest プラグインを利用） |
+版の選定の理由は `research.md` を参照する。
 
-**Key Decision: ORM は SQLAlchemy 2.x**（SQLModel 不採用）。理由: (1) 境界では ORM エンティティを渡さず Pydantic DTO を返す方針で、SQLModel の「テーブル＝スキーマ」一体化の利点が生きない。(2) 基盤として `TypeDecorator`（TZDateTime）や接続イベント（`PRAGMA foreign_keys`）を直接使う。(3) 共通 `Base.metadata` に複数機能のテーブルを集約できる。トレードオフは ORM クラスと DTO の二重定義（変換関数1つで吸収）。詳細は `research.md`。
+## ファイル構成の計画
 
-## File Structure Plan
+ベースパッケージは `com.letsfishing` とする。Java のパスは `src/main/java/com/letsfishing/` からの相対で示す。
 
-### Directory Structure
+### ディレクトリ構成
+
 ```
-pyproject.toml                    # uv プロジェクト定義、依存、ruff/pytest 設定（本 spec が作成、後続 spec は依存を追加のみ）
-.gitignore                        # data/、.venv/ など
-data/                             # 実行時に作成（SQLite ファイル。リポジトリ管理外）
-app/
-├── __init__.py
-├── main.py                       # composition root: DEFAULT_FEATURES（spots, conditions, comparison の順）と app = create_app()
+（リポジトリのルート）
+├── settings.gradle.kts            # プロジェクト名
+├── build.gradle.kts               # 依存、Java 25 の toolchain、Spotless、e2eTest のソースセットとタスク
+├── gradle/wrapper/                # Gradle Wrapper
+├── gradlew, gradlew.bat
+├── .gitattributes                 # gradlew は LF、*.bat は CRLF に固定する
+├── compose.yaml                   # ローカルの PostgreSQL 17（名前付きボリュームでデータを残す）
+└── docs/architecture/generated/   # Documenter の出力（.puml、.adoc）と変換した SVG。手で編集しない
+
+src/main/java/com/letsfishing/
+├── LetsFishingApplication.java    # 起動クラス（@SpringBootApplication）
 ├── core/
-│   ├── __init__.py
-│   ├── config.py                 # Settings（pydantic-settings、環境変数 LETSFISHING_*）
-│   ├── logging_config.py         # configure_logging()（app.* ロガーを INFO で stderr へ）
-│   ├── time.py                   # JST 定数、now_jst()、ensure_aware()（全機能共通の唯一の時計）
-│   ├── geo.py                    # JAPAN_LAT_RANGE、JAPAN_LON_RANGE、TIDE_STATION_CODE_PATTERN（全機能共通）
-│   ├── db.py                     # Base、TZDateTime、build_engine、init_db、get_session、session_scope
-│   ├── layout.py                 # NavItem、AttributionEntry、REQUIRED_ATTRIBUTIONS（出典の正本）、LayoutContext
-│   ├── features.py               # FeatureModule、StaticMount、StartupHook、ShutdownHook
-│   ├── templating.py             # templates（Jinja2Templates、app/*/templates を探索）
-│   ├── app_factory.py            # create_app(settings, features)、lifespan（起動・終了フック）、404 ハンドラ、/ のリダイレクト
-│   ├── static/
-│   │   └── app.css               # 共通スタイル
-│   └── templates/
-│       ├── base.html             # 共通レイアウト（head ブロック、ヘッダー、ナビ、main、フッター）
-│       ├── partials/
-│       │   └── footer.html       # 出典フッター
-│       └── errors/
-│           └── not_found.html    # 404 画面
+│   ├── package-info.java          # @ApplicationModule(type = OPEN)
+│   ├── AppTime.java               # 時刻の基準（Asia/Tokyo の ZoneId）
+│   ├── BusinessException.java     # 業務例外の基底（エラーコード付き）
+│   ├── Coordinates.java           # 緯度・経度の値（地球上の範囲だけを守る）
+│   ├── config/
+│   │   ├── CoreConfig.java        # Clock、NavigationRegistry、RequestIdFilter の Bean
+│   │   └── LetsFishingWebProperties.java # letsfishing.web.*（トップページの遷移先）
+│   └── web/
+│       ├── NavigationItem.java    # ヘッダーのリンク（表示名、パス、並び順）
+│       ├── NavigationRegistry.java # NavigationItem の Bean を集めて並べる
+│       ├── HomeController.java    # GET / → トップページの遷移先へリダイレクト
+│       ├── RequestIdFilter.java   # 要求 ID を MDC と要求の属性に入れる
+│       └── GlobalExceptionHandler.java # 想定外の例外 → 5xx の画面か部分 HTML、ERROR ログ
 └── spots/
-    ├── __init__.py
-    ├── models.py                 # 公開: SpotType、SpotDTO
-    ├── orm.py                    # 非公開: SpotRecord（spots テーブル）
-    ├── schemas.py                # 非公開: SpotInput、検証定数、parse_spot_form、FormErrors
-    ├── service.py                # 公開: 読み取り関数。内部 UI 用: 書き込み関数、例外
-    ├── router.py                 # 非公開: HTML / htmx エンドポイント
-    ├── feature.py                # SPOTS_FEATURE（FeatureModule）。orm を import してテーブル登録
-    ├── static/
-    │   └── spot_map.js           # Leaflet 初期化、マーカー、方位矢印、computeBearingDeg
-    └── templates/
-        └── spots/
-            ├── list.html         # 一覧（表＋地図、空状態、notice 表示）
-            ├── form.html         # 新規・編集共通フォーム（地図、方位ヘルプ、エラー表示）
-            └── partials/
-                └── spot_row.html # 一覧の1行（比較対象フラグ切り替えで差し替え）
-tests/
-├── conftest.py                   # tmp_path の SQLite ファイルで create_app、TestClient、session フィクスチャ
-├── core/
-│   ├── test_config_time.py       # 環境変数接頭辞、now_jst、ensure_aware、geo 定数
-│   ├── test_db.py                # TZDateTime、init_db、session_scope
-│   ├── test_layout.py            # 出典のマージと重複排除、必須出典のキー
-│   └── test_app_factory.py       # フッター、404、/ リダイレクト、機能登録、起動・終了フック、ロギング設定、再起動後の保持
-├── spots/
-│   ├── test_schemas.py           # 検証ルール
-│   ├── test_service.py           # CRUD、一意性、並び順、DTO 変換、読み取り専用
-│   └── test_routes.py            # 画面・フォーム・htmx の振る舞い
-└── e2e/
-    └── test_spot_map.py          # 任意: Playwright で地図操作（クリック、ドラッグ、方位）
+    ├── package-info.java          # @ApplicationModule(allowedDependencies = "core")
+    ├── FindSpotsUseCase.java      # 読み取りの入力 port（@PrimaryPort、@NamedInterface("query")）
+    ├── ManageSpotsUseCase.java    # 書き込みの入力 port（@PrimaryPort）
+    ├── SpotView.java              # 読み取り結果の record（@NamedInterface("query")）
+    ├── SpotDraft.java             # 登録・編集の入力の record
+    ├── SpotId.java                # 識別子（UUID、@NamedInterface("query")）
+    ├── SpotType.java              # 種別の列挙（識別子と日本語の表記、@NamedInterface("query")）
+    ├── SpotConstraints.java       # 入力の上限・範囲・形式の定数
+    ├── SpotNotFoundException.java # 業務例外 spots.not-found
+    ├── DuplicateSpotNameException.java # 業務例外 spots.duplicate-name
+    ├── SpotStorageException.java  # 保存先の障害（非検査例外、業務例外ではない）
+    ├── domain/
+    │   ├── Spot.java              # 集約（record）。登録・編集の業務ルール、復元、SpotView への変換
+    │   ├── SpotName.java          # 前後の空白（全角を含む）を除いた名前
+    │   ├── SeawardBearing.java    # 海側の方位 0〜359 の整数度
+    │   ├── TideStationCode.java   # 英数字 2 文字、英大文字に揃える
+    │   └── SpotOrder.java         # 名前順の比較関数（日本語の Collator、同順位は識別子）
+    ├── application/
+    │   ├── SpotRepository.java    # 出力 port（@SecondaryPort）
+    │   ├── FindSpotsService.java  # FindSpotsUseCase の実装
+    │   └── ManageSpotsService.java # ManageSpotsUseCase の実装（@Transactional）
+    ├── adapter/
+    │   ├── in/web/
+    │   │   ├── package-info.java  # @PrimaryAdapter
+    │   │   ├── SpotListController.java # 一覧、比較対象の切り替え、削除
+    │   │   ├── SpotFormController.java # 新規・編集のフォームと保存
+    │   │   ├── SpotForm.java      # フォームの値と Bean Validation の注釈
+    │   │   ├── MaxCodePoints.java # コードポイントで数える文字数の制約注釈と検証器
+    │   │   ├── SpotMapMarker.java # 地図に渡す JSON の要素（record）
+    │   │   ├── SpotNotice.java    # 一覧に出す告知の種類（deleted、not-found）
+    │   │   └── SpotWebExceptionHandler.java # spots の業務例外 → 404 の画面か部分 HTML
+    │   └── out/persistence/
+    │       ├── package-info.java  # @SecondaryAdapter
+    │       ├── SpotJpaEntity.java # spot テーブルの JPA エンティティ
+    │       ├── SpotJpaRepository.java # Spring Data のリポジトリ
+    │       └── SpotPersistenceAdapter.java # SpotRepository の実装、例外の変換
+    └── config/
+        └── SpotsConfig.java       # ユースケースの Bean、NavigationItem の登録（永続化アダプタは @Component で自身が Bean になり、ここでは SpotRepository として受け取る）
+
+src/main/resources/
+├── application.yml                # 共通の設定（下の「設定」を参照）
+├── application-local.yml          # ローカル: Docker Compose、人が読むログ
+├── application-prod.yml           # 本番: 環境変数の DB 接続、JSON のログ
+├── db/migration/V1__create_spot.sql
+├── i18n/core.properties           # 共通の文言（ナビ、エラー画面、通信の失敗）
+├── i18n/spots.properties          # spots の文言（検証エラー、告知、ラベル）
+├── templates/
+│   ├── layout.html                # 共通レイアウト layout(title, content, scripts)。ヘッダー、フッター（出典）
+│   ├── fragments/error-panel.html # htmx 用のエラーの部分 HTML
+│   ├── error/404.html             # 存在しない画面（共通レイアウトの中）
+│   ├── error/5xx.html             # 想定外の失敗（要求 ID だけを出す）
+│   └── spots/
+│       ├── list.html              # 一覧と地図
+│       ├── form.html              # 新規・編集の共通フォームと地図
+│       ├── not-found.html         # 釣り場が見つからない
+│       └── fragments/comparison-toggle.html # 比較対象フラグの部分 HTML
+└── static/
+    ├── css/app.css                # 共通のスタイル
+    └── js/
+        ├── core/htmx-setup.js     # responseHandling と通信の失敗の表示
+        ├── core/base-map.js       # Leaflet の地図、OSM タイル、出典、日本全体の表示
+        ├── spots/geo.js           # 方位の計算（純粋関数）
+        ├── spots/spot-form-map.js # フォームの地図（位置、ドラッグ、矢印、方位の指定）
+        └── spots/spot-list-map.js # 一覧の地図（マーカー、ポップアップ、全体の表示）
+
+src/test/java/com/letsfishing/
+├── ModularityTest.java            # Spring Modulith の verify()、spots::query の構成
+├── ArchitectureDocumentationTest.java # Documenter で図と Canvas を生成する（architectureDocs タスクだけで実行）
+├── HexagonalArchitectureTest.java # jMolecules + ArchUnit の規約
+├── TestcontainersConfiguration.java # PostgreSQL 17 のコンテナ（@ServiceConnection）
+├── core/web/CommonLayoutTest.java # ヘッダー、フッター、404、/ のリダイレクト、5xx
+└── spots/
+    ├── domain/                    # SpotNameTest、SeawardBearingTest、TideStationCodeTest、SpotTest、SpotOrderTest
+    ├── application/               # FindSpotsServiceTest、ManageSpotsServiceTest、InMemorySpotRepository（フェイク）
+    ├── adapter/in/web/            # SpotFormControllerTest、SpotListControllerTest（@WebMvcTest）
+    └── adapter/out/persistence/   # SpotPersistenceAdapterTest（Testcontainers）
+
+src/e2eTest/java/com/letsfishing/spots/
+└── SpotRegistryE2ETest.java       # Playwright for Java。地図の操作と一覧の動き
 ```
 
-### Modified Files
-- なし（新規プロジェクト）。実装完了後、`tech.md` の Database 行を「SQLAlchemy 2.x（同期）」に同期する（ドキュメント更新はタスク外）
+### 変更するファイル
+- `.gitignore` — Gradle の出力（`build/`、`.gradle/`）と Playwright の出力を無視する（既にあれば変更しない）
 
-## System Flows
+### 実装で追加したファイル（実装後に同期）
+上の計画に加えて、実装の中で次を足した。どれも計画の責務の範囲内で、境界は変えていない。
+- **テンプレート**: `templates/spots/fragments/delete-button.html`（一覧と編集画面で共有する削除の操作）、`templates/error/4xx.html`（404 以外の要求の誤り）
+- **テスト（src/test）**: `LetsFishingApplicationTests`、`core/web/ErrorPagesTest`（実サーバーでのエラー画面。MockMvc ではエラーの転送を再現できない）、`core/web/RequestIdFilterTest`、core の値と設定の単体テスト、`spots/` の公開 API の単体テスト、`spots/SpotsApplicationIntegrationTest`（アプリ全体の起動）、`SpotPersistenceAdapterFailureTest`（例外の変換）、`SpotPersistenceRestartTest`（再起動しても保持、8.6）
+- **E2E（src/e2eTest）**: `e2e/E2ETestBase`（外部への要求の遮断とタイルのスタブ）と、流れごとに分けた `SpotRegistrationE2ETest`、`SpotListE2ETest`
+- **ビルド**: `generateArchitectureDocs`・`architectureDocs`（PlantUML の専用の configuration）、`playwrightInstall`・`e2eTest`。e2e のソースのコンパイルは `check` に含める
 
-### 釣り場の登録・編集（フォーム送信）
+## システムの流れ
+
+### 登録と編集の保存
+
 ```mermaid
 sequenceDiagram
     participant B as Browser
-    participant R as SpotsRouter
-    participant S as SpotSchemas
-    participant V as SpotService
-    participant D as SQLite
-    B->>R: POST spots form
-    R->>S: parse_spot_form
-    alt 検証エラー
-        S-->>R: FormErrors
-        R-->>B: 422 form.html 入力値とエラーを保持
-    else 検証成功
-        S-->>R: SpotInput
-        R->>V: create_spot or update_spot
-        V->>D: 名前重複確認と INSERT or UPDATE
-        alt 重複
-            V-->>R: DuplicateSpotNameError
-            R-->>B: 422 form.html 名前欄エラー
-        else 対象なし
-            V-->>R: SpotNotFoundError
-            R-->>B: 404 not_found
-        else DB 障害
-            V-->>R: SQLAlchemyError
-            R-->>B: 500 form.html 保存失敗メッセージ
-        else 成功
-            V-->>R: SpotDTO
-            R-->>B: 303 redirect spots
+    participant C as SpotFormController
+    participant M as ManageSpotsUseCase
+    participant R as SpotRepository
+    participant D as PostgreSQL
+
+    B->>C: POST spots or spots id
+    C->>C: Bean Validation
+    alt 入力の誤りがある
+        C->>M: isNameAvailable
+        C-->>B: 422 フォームを入力値付きで再表示
+    else 入力の誤りがない
+        C->>M: register or update
+        M->>R: existsByName
+        alt 名前が重複
+            M-->>C: DuplicateSpotNameException
+            C-->>B: 422 名前欄のエラー付きで再表示
+        else 重複なし
+            M->>R: save
+            R->>D: insert or update and flush
+            alt 一意制約の違反
+                R-->>M: DuplicateSpotNameException
+                M-->>C: DuplicateSpotNameException
+                C-->>B: 422 名前欄のエラー付きで再表示
+            else DB の障害
+                R-->>C: SpotStorageException
+                C-->>B: 503 保存できなかった旨と入力値付きで再表示
+            else 成功
+                C-->>B: 303 spots へリダイレクト
+            end
         end
     end
 ```
-- フォーム送信は通常の HTML フォーム（htmx 不要）。ブラウザが無効な JS でもサーバー検証は機能する
-- 削除と比較対象フラグ切り替えだけ htmx を使う。削除は `hx-confirm` で確認し、成功・対象なしのいずれも `HX-Redirect: /spots?notice=deleted|not_found` で一覧を再読込する（地図からも除かれる）
 
-### アプリ起動
+- 編集で対象がすでに削除されていたときは、`ManageSpotsUseCase.update` が `SpotNotFoundException` を投げ、`SpotWebExceptionHandler` が 404 の「見つかりません」画面を返す（5.4）
+- 入力の誤りがあるときも重複を確かめるのは、エラーのある項目をすべて示すため（2.9）
+
+### 地図による方位の指定（ブラウザの中）
+
 ```mermaid
-sequenceDiagram
-    participant M as AppMain
-    participant F as CreateApp
-    participant D as Db
-    M->>F: create_app settings DEFAULT_FEATURES
-    F->>F: configure_logging
-    F->>F: 各 FeatureModule の router static nav attribution を登録
-    F->>D: lifespan 開始時 init_db
-    D->>D: data ディレクトリ作成と create_all
-    F->>F: 各 FeatureModule の startup_hooks を機能順に実行 app を渡す
-    Note over F: アプリ稼働中
-    F->>F: lifespan 終了時 shutdown_hooks を機能の逆順に実行
+stateDiagram-v2
+    [*] --> NoPosition
+    NoPosition --> Positioned: 地図をクリック
+    Positioned --> Positioned: クリックかドラッグで位置を移す
+    NoPosition --> NoPosition: 方位指定を選ぶと位置の指定を案内する
+    Positioned --> PickingBearing: 方位指定を選ぶ
+    PickingBearing --> Positioned: 地図をクリックして方位を反映する
+    PickingBearing --> Positioned: もう一度選んで取り消す
 ```
-- `feature.py` の import 時点で各機能の ORM が `Base.metadata` に登録済みなので、`init_db` は1回の `create_all` で全機能のテーブルを作る
-- 起動フックが例外を送出した場合は起動を失敗させる（不完全な状態で稼働しない）。終了フックの例外は `logger.exception` で記録し、残りの終了フックの実行を続ける
 
-## Requirements Traceability
+- 方位指定のモードの間は、地図のクリックで位置を動かさない
+- 方位の入力欄の値が 0〜359 の整数のときだけ矢印を描き、それ以外のときは矢印を消す（3.3）
 
-| Requirement | Summary | Components | Interfaces | Flows |
-|-------------|---------|------------|------------|-------|
-| 1.1, 1.2 | 地図クリック・ドラッグで位置入力 | SpotMapScript, SpotForm 画面 | `initSpotFormMap` | — |
-| 1.3 | 保存して一覧表示 | SpotsRouter, SpotService | `POST /spots`, `create_spot` | 登録・編集 |
-| 1.4 | 種別3択 | SpotType, SpotForm 画面 | `SpotType.label_ja` | — |
-| 1.5 | 比較対象フラグ初期値 | SpotInput, SpotForm 画面 | `SpotInput.is_comparison_target=True` | — |
-| 1.6, 1.7 | メモ・観測地点コード保存 | SpotInput, SpotService | `create_spot` | 登録・編集 |
-| 1.8 | 保存失敗時のメッセージ | SpotsRouter, Logging | `POST /spots` 500、`logger.exception` | 登録・編集 |
-| 2.1〜2.8, 2.10 | 入力検証 | SpotInput, GeoConstants, SpotService | `parse_spot_form`, `JAPAN_LAT_RANGE` 等, `DuplicateSpotNameError` | 登録・編集 |
-| 2.9 | エラー時に入力保持 | SpotsRouter, SpotForm 画面, SpotMapScript | 422 再描画 | 登録・編集 |
-| 3.1, 3.2 | 方位の定義と説明 | SpotInput, SpotForm 画面 | `sea_bearing_deg` | — |
-| 3.3〜3.5 | 方位矢印・地図で方位指定 | SpotMapScript | `computeBearingDeg`, `drawBearingArrow` | — |
-| 4.1, 4.4 | 一覧表示・空状態 | SpotsRouter, SpotList 画面 | `GET /spots`, `list_spots` | — |
-| 4.2, 4.3 | 地図マーカー表示 | SpotMapScript, SpotList 画面 | `initSpotListMap` | — |
-| 4.5 | フラグ切り替え（部分更新） | SpotsRouter, SpotService | `POST /spots/{id}/comparison-target`, `set_comparison_target` | — |
-| 4.6 | 共有された最新内容 | Database, SpotService | `list_spots`（毎回 DB から読む） | — |
-| 5.1〜5.5 | 編集 | SpotsRouter, SpotService, SpotInput | `GET /spots/{id}/edit`, `POST /spots/{id}`, `update_spot` | 登録・編集 |
-| 6.1〜6.4 | 削除 | SpotsRouter, SpotService, SpotList 画面 | `DELETE /spots/{id}`, `delete_spot` | — |
-| 7.1〜7.7 | 他機能への提供 | SpotService, SpotModels | `list_spots`, `list_comparison_targets`, `get_spot`, `SpotDTO`, `SpotType` | — |
-| 8.1, 8.2, 8.10 | 共通レイアウト・出典 | LayoutRegistry, Templating, BaseLayout | `LayoutContext`, `REQUIRED_ATTRIBUTIONS`, `base.html` | — |
-| 8.3, 8.4 | 地図上の帰属・タイル利用 | SpotMapScript | `createBaseMap` | — |
-| 8.5, 8.6 | 保存領域の初期化・永続 | Database, AppFactory | `init_db` | 起動 |
-| 8.7, 8.9 | トップ・404 | AppFactory, BaseLayout | `GET /` → `/spots`、404 ハンドラ | — |
-| 8.8 | 認証なし | AppFactory | 認証ミドルウェアを持たない | — |
-| 8.10 | 後続機能の画面にも共通レイアウト・共通基盤 | FeatureRegistry, Templating, AppFactory, Logging, GeoConstants, TimeUtils | `FeatureModule`（起動・終了フック）, `base.html` の継承, `configure_logging`, `app.core.geo`, `now_jst` | 起動 |
+## 要件のトレーサビリティ
 
-## Components and Interfaces
+| 要件 | 概要 | コンポーネント | インターフェース | 流れ |
+|---|---|---|---|---|
+| 1.1 | 地図クリックでマーカーと緯度・経度 | spot-form-map.js、base-map.js | フォームの `latitude`、`longitude` 欄 | 方位の指定 |
+| 1.2 | ドラッグで緯度・経度を更新 | spot-form-map.js | 同上 | 方位の指定 |
+| 1.3 | 保存して一覧を表示 | SpotFormController、ManageSpotsService | `ManageSpotsUseCase.register`、POST /spots | 登録と編集の保存 |
+| 1.4 | 種別の3つの選択肢 | SpotType、form.html | `SpotType.values()` | – |
+| 1.5 | 比較対象の初期値は有効 | SpotForm | `SpotForm.forNew()` | – |
+| 1.6 | メモを保存 | Spot、SpotPersistenceAdapter | `SpotDraft.memo` | 登録と編集の保存 |
+| 1.7 | 観測地点コードを英大文字で保存 | TideStationCode | `SpotDraft.tideStationCode` | 登録と編集の保存 |
+| 1.8 | 保存の失敗でフォームを再表示 | SpotPersistenceAdapter、SpotFormController | `SpotStorageException` | 登録と編集の保存 |
+| 2.1 | 名前の必須と 50 文字 | SpotForm、MaxCodePoints、SpotName | `SpotConstraints.NAME_MAX_LENGTH` | 登録と編集の保存 |
+| 2.2 | 名前の重複 | ManageSpotsService、SpotPersistenceAdapter | `isNameAvailable`、`DuplicateSpotNameException` | 登録と編集の保存 |
+| 2.3 | 位置の未指定 | SpotForm | `@NotNull` の緯度・経度 | 登録と編集の保存 |
+| 2.4 | 日本周辺の範囲 | SpotForm、Spot | `SpotConstraints.LATITUDE_*`、`LONGITUDE_*` | 登録と編集の保存 |
+| 2.5 | 種別の検証 | SpotForm | `@NotNull SpotType`、型の不一致 | 登録と編集の保存 |
+| 2.6 | 方位の整数 0〜359 | SpotForm、SeawardBearing | `@Min`、`@Max`、型の不一致 | 登録と編集の保存 |
+| 2.7 | メモの 1000 文字 | SpotForm、MaxCodePoints、Spot | `SpotConstraints.MEMO_MAX_LENGTH` | 登録と編集の保存 |
+| 2.8 | 観測地点コードの形式 | SpotForm、TideStationCode | `SpotConstraints.TIDE_STATION_CODE_PATTERN` | 登録と編集の保存 |
+| 2.9 | 全エラーを示し入力値を保持 | SpotFormController、form.html、spot-form-map.js | 422 の再表示 | 登録と編集の保存 |
+| 2.10 | 観測地点の実在は確かめない | TideStationCode | 形式だけの検証 | – |
+| 3.1 | 方位の定義 | SeawardBearing、geo.js | `seawardBearingDeg` | – |
+| 3.2 | 方位の説明と例 | form.html、i18n/spots.properties | – | – |
+| 3.3 | 方位の矢印 | spot-form-map.js | 方位の入力欄の `input` イベント | 方位の指定 |
+| 3.4 | 地図のクリックで方位を算出 | spot-form-map.js、geo.js | `initialBearingDeg` | 方位の指定 |
+| 3.5 | 位置が未指定なら案内 | spot-form-map.js | – | 方位の指定 |
+| 4.1 | 名前順の一覧と各属性 | SpotListController、FindSpotsService、SpotOrder、list.html | `FindSpotsUseCase.findAll` | – |
+| 4.2 | 全マーカーが収まる地図 | spot-list-map.js、SpotMapMarker | `data-spots` の JSON | – |
+| 4.3 | マーカーのポップアップ | spot-list-map.js | `SpotMapMarker.editPath` | – |
+| 4.4 | 0件のときの案内と日本全体 | list.html、base-map.js | `JAPAN_BOUNDS` | – |
+| 4.5 | 比較対象フラグの切り替え | SpotListController、comparison-toggle.html | `ManageSpotsUseCase.changeComparisonTarget`、PUT /spots/{id}/comparison-target | – |
+| 4.6 | 他の利用者の変更が見える | SpotPersistenceAdapter、PostgreSQL | 要求ごとに DB から読む | – |
+| 5.1 | 現在の値のフォームと地図 | SpotFormController、form.html、spot-form-map.js | GET /spots/{id}/edit | – |
+| 5.2 | 編集の検証と保存 | SpotFormController、ManageSpotsService | `ManageSpotsUseCase.update` | 登録と編集の保存 |
+| 5.3 | 観測地点コードの解除 | SpotForm、ManageSpotsService | 空欄 → `null` | 登録と編集の保存 |
+| 5.4 | 編集対象がない | ManageSpotsService、SpotWebExceptionHandler、not-found.html | `SpotNotFoundException` | 登録と編集の保存 |
+| 5.5 | 自分の名前は重複にしない | ManageSpotsService、SpotRepository | `existsByName(name, excluding)` | 登録と編集の保存 |
+| 6.1 | 削除の確認 | list.html、form.html | `hx-confirm` | – |
+| 6.2 | 削除して一覧と地図から除く | SpotListController | DELETE /spots/{id}、`HX-Redirect` | – |
+| 6.3 | 確認の取り消し | htmx | 要求を送らない | – |
+| 6.4 | 削除対象がない | SpotListController、SpotNotice | `HX-Redirect: /spots?notice=not-found` | – |
+| 7.1 | 全件の一覧を提供 | FindSpotsUseCase、SpotView | `findAll()` | – |
+| 7.2 | 比較対象だけの一覧 | FindSpotsUseCase | `findComparisonTargets()` | – |
+| 7.3 | 識別子で1件 | FindSpotsUseCase | `findById(SpotId)` | – |
+| 7.4 | 該当なしを明示 | FindSpotsUseCase | `Optional.empty()` | – |
+| 7.5 | 種別の識別子と表記 | SpotType | `id()`、`label()` | – |
+| 7.6 | 観測地点コードを入力どおりに | SpotView | `@Nullable String tideStationCode` | – |
+| 7.7 | 読み取り専用 | SpotView | 不変の record、変更不可の List | – |
+| 8.1 | 共通ヘッダー | layout.html、NavigationRegistry | `NavigationItem` | – |
+| 8.2 | フッターの3つの出典 | layout.html | – | – |
+| 8.3 | 地図上の OSM の出典 | base-map.js | Leaflet の attribution | – |
+| 8.4 | 必要なタイルだけ取得 | base-map.js | 標準の TileLayer | – |
+| 8.5 | 初回起動で保存領域を用意 | Flyway、V1__create_spot.sql、compose.yaml | – | – |
+| 8.6 | 再起動しても保持 | PostgreSQL、compose.yaml の名前付きボリューム | – | – |
+| 8.7 | トップページは一覧 | HomeController、LetsFishingWebProperties | GET / → /spots | – |
+| 8.8 | 認証なし | （Spring Security を入れない） | – | – |
+| 8.9 | 存在しない画面 | error/404.html、GlobalExceptionHandler | – | – |
+| 8.10 | 後続の画面も同じ骨格 | layout.html、NavigationRegistry | `layout(title, content, scripts)` | – |
 
-| Component | Domain/Layer | Intent | Req Coverage | Key Dependencies | Contracts |
-|-----------|--------------|--------|--------------|------------------|-----------|
-| Settings | core / config | 環境変数からの設定（接頭辞規約） | 8.5, 8.10 | pydantic-settings (P0) | State |
-| Logging | core / config | `app.*` ロガーの設定 | 1.8, 8.10 | logging (P2) | Service |
-| TimeUtils | core / util | Asia/Tokyo aware な現在時刻（唯一の時計） | 8.6, 8.10 | zoneinfo (P2) | Service |
-| GeoConstants | core / util | 日本周辺の座標範囲と潮位観測地点コード形式 | 2.4, 2.10, 8.10 | — | State |
-| Database | core / data | Base、TZDateTime、エンジン、セッション、init_db | 4.6, 8.5, 8.6 | SQLAlchemy (P0) | Service, State |
-| LayoutRegistry | core / ui | ナビ項目と出典の定義・マージ | 8.1, 8.2, 8.10 | — | State |
-| FeatureRegistry | core / app | 機能モジュール登録の型 | 8.10 | FastAPI (P0) | Service |
-| Templating | core / ui | 複数ディレクトリの Jinja2 環境 | 8.1, 8.10 | Jinja2 (P0) | Service |
-| AppFactory | core / app | アプリ生成、ロギング設定、lifespan（起動・終了フック）、404、`/` | 8.5〜8.10 | Database, FeatureRegistry, Logging (P0) | Service, API |
-| BaseLayout | core / templates | 共通ヘッダー・フッター・404 画面 | 8.1, 8.2, 8.9 | LayoutRegistry (P0) | — |
-| SpotModels | spots / public | `SpotType`、`SpotDTO` | 1.4, 7.1, 7.5, 7.7 | Pydantic (P0) | State |
-| SpotRecord | spots / data | `spots` テーブル | 1.3, 2.2, 8.6 | Database (P0) | State |
-| SpotInput | spots / validation | フォーム入力の検証・正規化 | 1.5〜1.7, 2.1〜2.8, 2.10, 3.1 | Pydantic (P0) | Service |
-| SpotService | spots / service | CRUD と公開読み取り | 1.3, 2.2, 4.1, 4.5, 4.6, 5.2〜5.5, 6.2, 6.4, 7.1〜7.7 | SpotRecord, Database (P0) | Service |
-| SpotsRouter | spots / http | 画面と htmx エンドポイント | 1.3, 1.8, 2.9, 4.1, 4.4, 4.5, 5.1〜5.4, 6.1〜6.4 | SpotService, SpotInput, Templating (P0) | API |
-| SpotsFeature | spots / app | spots の `FeatureModule` | 8.10 | FeatureRegistry (P0) | State |
-| SpotMapScript | spots / browser | 地図での位置・方位入力と一覧マーカー | 1.1, 1.2, 2.9, 3.3〜3.5, 4.2, 4.3, 8.3, 8.4 | Leaflet (P0), OSM タイル (P0) | — |
-| SpotList / SpotForm 画面 | spots / templates | 一覧・フォームのテンプレート | 1.4, 3.2, 4.1, 4.4, 5.1, 6.1 | BaseLayout (P0) | — |
+## コンポーネントとインターフェース
+
+| コンポーネント | 層 | 役割 | 要件 | 主な依存 | 契約 |
+|---|---|---|---|---|---|
+| FindSpotsUseCase / FindSpotsService | spots の公開 API / application | 釣り場の読み取り | 4.1、4.6、7.1〜7.7 | SpotRepository (P0) | Service |
+| ManageSpotsUseCase / ManageSpotsService | spots の公開 API / application | 登録・編集・切り替え・削除 | 1.3、1.6、1.7、2.2、4.5、5.2〜5.5、6.2、6.4 | SpotRepository (P0) | Service |
+| Spot と値オブジェクト | spots の domain | 不変条件、正規化、並び順 | 1.7、2.1、2.4、2.6、2.7、2.8、2.10、3.1、4.1 | SpotConstraints (P0) | State |
+| SpotRepository / SpotPersistenceAdapter | application / adapter/out | 保存と読み出し、例外の変換 | 1.8、2.2、4.6、8.5、8.6 | PostgreSQL (P0) | Service |
+| SpotFormController、SpotForm | adapter/in/web | フォームの表示、検証、保存 | 1.3〜1.8、2.1〜2.9、5.1〜5.4 | ManageSpotsUseCase (P0)、FindSpotsUseCase (P0) | API |
+| SpotListController | adapter/in/web | 一覧、切り替え、削除 | 4.1〜4.5、6.1〜6.4 | FindSpotsUseCase (P0)、ManageSpotsUseCase (P0) | API |
+| SpotWebExceptionHandler | adapter/in/web | spots の業務例外の画面 | 5.4、6.4 | – | API |
+| 共通レイアウトと NavigationRegistry | core | 骨格、ナビ、出典 | 8.1、8.2、8.10 | – | State |
+| HomeController、エラー画面、GlobalExceptionHandler、RequestIdFilter | core | トップ、404、5xx、要求 ID | 8.7、8.9 | – | API |
+| 地図の JavaScript（base-map、geo、spot-form-map、spot-list-map） | ブラウザ | 地図の操作と表示 | 1.1、1.2、2.9、3.3〜3.5、4.2〜4.4、8.3、8.4 | Leaflet (P0)、OSM タイル (P1) | – |
+| htmx-setup.js | ブラウザ | htmx の応答の扱い | 4.5、6.2 | htmx (P0) | – |
+| スキーマとプロジェクトの土台 | 資源 / ビルド | DB の初期化、ローカル環境、検査 | 8.5、8.6、8.8 | PostgreSQL (P0) | Batch |
+
+### spots の公開 API
+
+#### FindSpotsUseCase
+
+| 項目 | 内容 |
+|---|---|
+| 役割 | 他のモジュールと自分の画面に、釣り場を読み取り専用で提供する |
+| 要件 | 4.1、4.6、7.1、7.2、7.3、7.4、7.5、7.6、7.7 |
+
+**責務と制約**
+- 結果は常に名前順（`SpotOrder`）。`findComparisonTargets` は `findAll` を比較対象フラグで絞ったもので、並び順も同じ
+- 要求ごとに DB から読む。アプリのメモリにキャッシュしない（4.6、ECS のタスクが複数になっても一致させる）
+- 観測地点コードの実在の確認や最寄りの地点の選択は行わない（7.6）
+
+**依存**
+- 呼ばれる側: spots の Web アダプタ、spot-comparison の出力アダプタ（将来）、marine-conditions は呼ばない（P0）
+- 呼ぶ側: SpotRepository（P0）
+
+**契約**: Service [x] / API [ ] / Event [ ] / Batch [ ] / State [ ]
+
+##### サービスのインターフェース
+```java
+package com.letsfishing.spots;
+
+@PrimaryPort
+@NamedInterface("query")   // 他のモジュールに渡すのはこの型と SpotView、SpotId、SpotType だけ
+public interface FindSpotsUseCase {
+    /** すべての釣り場を名前順で返す。0件なら空のリスト。 */
+    List<SpotView> findAll();
+
+    /** 比較対象フラグが有効な釣り場だけを、findAll と同じ順で返す。 */
+    List<SpotView> findComparisonTargets();
+
+    /** 該当がなければ Optional.empty() を返す（例外にしない）。 */
+    Optional<SpotView> findById(SpotId id);
+}
+
+@NamedInterface("query")
+public record SpotView(
+        SpotId id,
+        String name,                       // 前後の空白を除いたもの
+        Coordinates location,              // core の値。緯度・経度（度）
+        SpotType type,
+        int seawardBearingDeg,             // 0〜359。岸から海へ向かう方向、北 0°・時計回り
+        @Nullable String memo,             // 未入力なら null
+        boolean comparisonTarget,
+        @Nullable String tideStationCode)  // 英大文字 2 文字。上書きがなければ null
+{}
+
+@NamedInterface("query")
+public record SpotId(UUID value) {
+    public static SpotId generate();
+    public static SpotId parse(String text);   // 形式が誤りなら IllegalArgumentException
+}
+
+@NamedInterface("query")
+public enum SpotType {
+    BREAKWATER("breakwater", "堤防"),
+    ROCKY("rocky", "磯"),
+    SURF("surf", "サーフ");
+    public String id();      // 表示言語に依存しない識別子
+    public String label();   // 日本語の表記
+}
+```
+- 事前条件: なし
+- 事後条件: 返すリストは変更できない（`List.copyOf`）。要素は不変の record（7.7）
+- 不変条件: `SpotView` の各値は、保存した時点の業務ルールを満たしていたもの。その後に業務ルールが変わっても、保存済みの釣り場はそのまま返す（下の「Spot と値オブジェクト」を参照）
+- 境界の検査: `ModularityTest` で、`spots::query` に含まれる型が上の4つだけであることを確かめる
+
+#### ManageSpotsUseCase
+
+| 項目 | 内容 |
+|---|---|
+| 役割 | 釣り場の登録・編集・比較対象の切り替え・削除と、名前の使用可否の判定 |
+| 要件 | 1.3、1.6、1.7、2.2、4.5、5.2、5.3、5.4、5.5、6.2、6.4 |
+
+**責務と制約**
+- 1回の呼び出しを1つのトランザクションにする（`jakarta.transaction.Transactional`）
+- 名前の重複は前後の空白を除いた完全一致で判定する。編集では自分自身を除く（5.5）
+- `ManageSpotsUseCase`、`SpotDraft`、`SpotConstraints`、業務例外、`SpotStorageException` は名前付きインターフェース `spots::query` に含めない。他のモジュールからは使えない
+- メモが空白だけなら `null`、観測地点コードが空なら `null`（上書きの解除、5.3）
+
+**依存**
+- 呼ばれる側: SpotFormController、SpotListController（P0）
+- 呼ぶ側: SpotRepository（P0）
+
+**契約**: Service [x] / API [ ] / Event [ ] / Batch [ ] / State [ ]
+
+##### サービスのインターフェース
+```java
+package com.letsfishing.spots;
+
+@PrimaryPort
+public interface ManageSpotsUseCase {
+    /** @throws DuplicateSpotNameException 名前が重複している
+     *  @throws SpotStorageException 保存先の障害 */
+    SpotId register(SpotDraft draft);
+
+    /** @throws SpotNotFoundException 対象がない
+     *  @throws DuplicateSpotNameException 名前が重複している（自分自身は除く）
+     *  @throws SpotStorageException 保存先の障害 */
+    void update(SpotId id, SpotDraft draft);
+
+    /** @throws SpotNotFoundException 対象がない */
+    SpotView changeComparisonTarget(SpotId id, boolean comparisonTarget);
+
+    /** @throws SpotNotFoundException 対象がない */
+    void delete(SpotId id);
+
+    /** 前後の空白を除いた名前が、excluding 以外の釣り場で使われていなければ true。 */
+    boolean isNameAvailable(String name, @Nullable SpotId excluding);
+}
+
+/** 入力アダプタで検証を通った値。ドメインの生成で不変条件を再確認する。 */
+public record SpotDraft(
+        String name,
+        Coordinates location,
+        SpotType type,
+        int seawardBearingDeg,
+        @Nullable String memo,
+        boolean comparisonTarget,
+        @Nullable String tideStationCode) {}
+
+public final class SpotConstraints {
+    public static final int NAME_MAX_LENGTH = 50;
+    public static final int MEMO_MAX_LENGTH = 1000;
+    public static final String LATITUDE_MIN = "20", LATITUDE_MAX = "46";     // 注釈で使うため文字列
+    public static final String LONGITUDE_MIN = "122", LONGITUDE_MAX = "154";
+    public static final int BEARING_MIN_DEG = 0, BEARING_MAX_DEG = 359;
+    public static final String TIDE_STATION_CODE_PATTERN = "^[A-Za-z0-9]{2}$";
+}
+
+public final class SpotNotFoundException extends BusinessException {      // code: spots.not-found
+    public SpotNotFoundException(SpotId id);
+}
+public final class DuplicateSpotNameException extends BusinessException { // code: spots.duplicate-name
+    public DuplicateSpotNameException(String name);
+}
+/** 保存先（DB）の障害。業務例外ではない。保存フォームだけが捕まえて再表示する。 */
+public final class SpotStorageException extends RuntimeException {
+    public SpotStorageException(String message, Throwable cause);
+}
+```
+- 事前条件: `SpotDraft` は入力アダプタの検証を通っている。通っていない値はドメインの生成で `IllegalArgumentException`（想定外の失敗）になる
+- 事後条件: `register` は新しい `SpotId` を返す。`update` と `changeComparisonTarget` はコミット後に他の利用者の読み取りに反映される（4.6）
+
+**実装メモ**
+- 連携: `ManageSpotsService` は `config/SpotsConfig` で `@Bean` として生成する。`@Transactional` の代理（CGLIB）のため、クラスと公開メソッドを `final` にしない
+- 検証: 重複の判定は `SpotRepository.existsByName` で行い、最後の砦として DB の一意制約を使う
+- リスク: 同時に編集したときは後勝ち（research.md の判断）
+
+### spots の domain
+
+#### Spot と値オブジェクト
+
+| 項目 | 内容 |
+|---|---|
+| 役割 | 釣り場の集約。値の正規化と不変条件を守る |
+| 要件 | 1.7、2.1、2.4、2.6、2.7、2.8、2.10、3.1、4.1 |
+
+**責務と制約**
+- `Spot`（record）: `SpotId id`、`SpotName name`、`Coordinates location`、`SpotType type`、`SeawardBearing seawardBearing`、`@Nullable String memo`、`boolean comparisonTarget`、`@Nullable TideStationCode tideStationCode`
+  - 生成の経路を2つに分け、検査する範囲を変える
+
+    | 経路 | 使う場所 | 検査すること |
+    |---|---|---|
+    | `Spot.register(SpotId, SpotDraft)`、`spot.revise(SpotDraft)` | ユースケース（登録・編集） | 構造上の制約に加え、業務ルール（名前 1〜50 文字、位置が日本周辺＝緯度 20〜46・経度 122〜154（両端を含む）、メモ 1000 文字以下、観測地点コードの形式） |
+    | `Spot.restore(...)` | 永続化アダプタ（DB からの読み出し） | 構造上の制約だけ（名前が空でない、座標が地球上の範囲、方位 0〜359、観測地点コードが英大文字 2 文字か `null`） |
+
+  - こうしておくと、業務ルール（範囲や上限）を後で狭めても、保存済みの行の読み出しが失敗しない。ルールに合わなくなった釣り場は、次に編集したときに新しいルールで検査される
+  - `spot.withComparisonTarget(boolean)` は業務ルールを再検査しない（フラグだけを変える）。`spot.toView()` で `SpotView` に変える
+- `SpotName`: 前後の空白を `String.strip()`（全角スペース U+3000 を含む `Character.isWhitespace` の空白）で除く。登録・編集では 1〜50 文字（コードポイント）
+- `SeawardBearing`: 0〜359 の整数度（北 0°、時計回り、岸から海へ向かう方向）
+- `TideStationCode`: `String.strip()` で前後の空白を除いた英数字 2 文字を英大文字に揃える。実在は確かめない（2.10）
+- `SpotOrder.BY_NAME`: `Collator.getInstance(Locale.JAPANESE)` で名前を比べ、同じなら識別子で比べる
+- 違反は `IllegalArgumentException`（入力アダプタの検証を通った後では起こらない想定）
+
+**契約**: Service [ ] / API [ ] / Event [ ] / Batch [ ] / State [x]
+
+##### 状態の管理
+- 状態のモデル: 登録 → 編集・切り替え（何度でも） → 削除。削除は物理削除
+- 永続化と整合性: 1つの釣り場が1つの集約。集約の間に参照はない
+- 同時実行: 後勝ち。名前の一意性だけは DB の一意制約で守る
+
+### spots の application と永続化
+
+#### SpotRepository / SpotPersistenceAdapter
+
+| 項目 | 内容 |
+|---|---|
+| 役割 | 釣り場の保存・読み出し・削除。技術の例外を出力 port の約束に変える |
+| 要件 | 1.8、2.2、4.6、5.5、8.5、8.6 |
+
+**責務と制約**
+- `spot` テーブルだけを読み書きする。JPA のエンティティはアダプタの外に出さない
+- DB から読んだ行は `Spot.restore` でドメインに戻す（業務ルールは再検査しない）
+- `save` は `saveAndFlush` で SQL をすぐに流す。一意制約（`spot_name_key`）の違反は `DuplicateSpotNameException`、その他の `DataAccessException` は `SpotStorageException` に変える
+- 読み出しの `DataAccessException` は変換しない（想定外の失敗として共通のハンドラで 5xx にする）
+
+**依存**
+- 呼ばれる側: FindSpotsService、ManageSpotsService（P0）
+- 外部: PostgreSQL 17（P0）、Spring Data JPA（P0）
+
+**契約**: Service [x] / API [ ] / Event [ ] / Batch [ ] / State [ ]
+
+##### サービスのインターフェース
+```java
+package com.letsfishing.spots.application;
+
+@SecondaryPort
+public interface SpotRepository {
+    List<Spot> findAll();                                   // 並び順は約束しない
+    Optional<Spot> findById(SpotId id);
+    boolean existsByName(SpotName name, @Nullable SpotId excluding);
+    /** 新規なら追加、既存なら上書き。
+     *  @throws DuplicateSpotNameException 一意制約の違反
+     *  @throws SpotStorageException その他の保存の失敗 */
+    void save(Spot spot);
+    /** 削除したら true、対象がなければ false。 */
+    boolean deleteById(SpotId id);
+}
+```
+
+### spots の Web アダプタ
+
+#### SpotFormController と SpotForm
+
+| 項目 | 内容 |
+|---|---|
+| 役割 | 新規・編集のフォームの表示、入力の検証、保存、エラーの再表示 |
+| 要件 | 1.3、1.4、1.5、1.6、1.7、1.8、2.1〜2.9、5.1、5.2、5.3、5.4 |
+
+**責務と制約**
+- 業務判断を持たない。検証は Bean Validation、重複の判定は `ManageSpotsUseCase.isNameAvailable` に任せる
+- `@InitBinder` で `name` と `tideStationCode` の前後の空白を `String.strip()` で除き、空文字を `null` にする（ドメインと同じ空白の定義にそろえる。全角スペースも除く）。メモは入力のまま受け取る
+- 入力の誤り（重複を含む）は 422、`SpotStorageException` は 503 でフォームを再表示する。どちらも入力した値（緯度・経度・方位を含む）をフォームに戻す（2.9、1.8）
+- `SpotStorageException` を捕まえたときだけ、ここで ERROR のログを1回出す（要求 ID は MDC に入っている）
+- 成功したら `303 See Other` で `/spots` へ相対リダイレクトする
+
+**契約**: Service [ ] / API [x] / Event [ ] / Batch [ ] / State [ ]
+
+##### API の契約
+| メソッド | パス | 要求 | 応答 | エラー |
+|---|---|---|---|---|
+| GET | /spots/new | – | 200 `spots/form`（比較対象は有効、地図は日本全体） | – |
+| POST | /spots | フォーム（下表） | 303 → /spots | 422 入力の誤り・重複、503 保存の失敗 |
+| GET | /spots/{id}/edit | – | 200 `spots/form`（現在の値、マーカーと矢印） | 404 見つからない（不正な識別子を含む） |
+| POST | /spots/{id} | フォーム（下表） | 303 → /spots | 404、422、503 |
+
+**フォームの項目（`SpotForm`）**
+
+| 項目 | 型 | 検証 | エラーの文言のキー |
+|---|---|---|---|
+| name | String | `@NotNull`、`@MaxCodePoints(NAME_MAX_LENGTH)` | `spots.name.required`、`spots.name.too-long`、`spots.name.duplicate` |
+| latitude | Double | `@NotNull`、`@DecimalMin(LATITUDE_MIN)`、`@DecimalMax(LATITUDE_MAX)` | `spots.location.required`、`spots.location.out-of-japan` |
+| longitude | Double | 同上（経度の範囲） | 同上 |
+| type | SpotType | `@NotNull`、列挙にない値は型の不一致 | `spots.type.invalid` |
+| seawardBearingDeg | Integer | `@NotNull`、`@Min(0)`、`@Max(359)`、整数でない値は型の不一致 | `spots.bearing.invalid` |
+| memo | String | `@MaxCodePoints(MEMO_MAX_LENGTH)` | `spots.memo.too-long` |
+| comparisonTarget | boolean | – （新規の初期値は true） | – |
+| tideStationCode | String | `@Pattern(TIDE_STATION_CODE_PATTERN)`（`null` は通す） | `spots.tide-station-code.invalid` |
+
+- 緯度と経度のエラーは、地図の近くの1か所にまとめて表示する（2.3、2.4）
+- 型の不一致（`typeMismatch`）の文言も `i18n/spots.properties` に置く（例: `typeMismatch.spotForm.seawardBearingDeg`）
+
+#### SpotListController
+
+| 項目 | 内容 |
+|---|---|
+| 役割 | 一覧と地図の表示、比較対象フラグの切り替え、削除 |
+| 要件 | 4.1、4.2、4.3、4.4、4.5、6.1、6.2、6.3、6.4 |
+
+**責務と制約**
+- 一覧は `FindSpotsUseCase.findAll()` の結果を、名前・種別（日本語）・方位・比較対象・観測地点コード（あれば）の列で表示する
+- 地図のマーカーの情報は `SpotMapMarker`（識別子、名前、緯度、経度、種別の表記、方位、編集画面のパス）の JSON にし、Thymeleaf で地図の要素の `data-spots` 属性に入れる（HTML のエスケープが効く）
+- 告知（`notice=deleted` / `not-found`）は列挙 `SpotNotice` で受け取る。知らない値は無視する
+
+**契約**: Service [ ] / API [x] / Event [ ] / Batch [ ] / State [ ]
+
+##### API の契約
+| メソッド | パス | 要求 | 応答 | エラー |
+|---|---|---|---|---|
+| GET | /spots | `notice`（任意） | 200 `spots/list` | – |
+| PUT | /spots/{id}/comparison-target | `comparisonTarget=true\|false`（htmx、`hx-vals` で反転した値を送る） | 200 `spots/fragments/comparison-toggle` | 404 同じ形の部分 HTML（見つからない旨と再読み込みの操作） |
+| DELETE | /spots/{id} | htmx（`hx-confirm` で確認したあと） | 200、`HX-Redirect: /spots?notice=deleted` | 対象がなければ 200、`HX-Redirect: /spots?notice=not-found` |
+
+- 削除の確認（6.1、6.3）は htmx の `hx-confirm` によるブラウザの確認ダイアログで行う。取り消したときは要求を送らない
+- 削除は一覧の各行と編集画面の両方に置く。削除のあとは一覧を読み直すので、地図からもマーカーが消える（6.2）
+
+#### SpotWebExceptionHandler
+
+- `@ControllerAdvice(assignableTypes = {SpotFormController.class, SpotListController.class})`
+- `SpotNotFoundException` と、`{id}` が UUID として読めない場合（`MethodArgumentTypeMismatchException`）を 404 にする。htmx の要求なら `spots/fragments/comparison-toggle` の「見つからない」形、そうでなければ `spots/not-found`（一覧への導線つき）を返す（5.4）
+- `DuplicateSpotNameException` はコントローラーの中で扱うので、ここでは扱わない
 
 ### core
 
-#### Database
+#### 共通レイアウト（layout.html）と NavigationRegistry
 
-| Field | Detail |
-|-------|--------|
-| Intent | 全機能共通の SQLAlchemy 基盤（Base、型、エンジン、セッション、初期化） |
-| Requirements | 4.6, 8.5, 8.6 |
+| 項目 | 内容 |
+|---|---|
+| 役割 | すべての画面の骨格、ナビゲーション、出典の表示 |
+| 要件 | 8.1、8.2、8.10 |
 
-**Responsibilities & Constraints**
-- 共通 `Base(DeclarativeBase)` を1つだけ提供する。全機能の ORM クラスはこれを継承し、テーブルは `Base.metadata` に集約される
-- SQLite の接続時に `PRAGMA foreign_keys=ON` を設定する。`check_same_thread=False`
-- `init_db` は SQLite ファイルの親ディレクトリを作成し、`Base.metadata.create_all` を実行する（冪等。既存テーブル・データは変更しない）
-- `TZDateTime`: 保存時に aware datetime を UTC に変換して naive で格納、読込時に UTC として解釈し Asia/Tokyo aware に変換して返す。naive datetime の保存は `ValueError`
+**責務と制約**
+- `layout(title, content, scripts)` のフラグメント。後続の画面は `th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{::scripts})}"` の形で使う（`scripts` は省略できる）
+- ヘッダー: アプリ名（トップへのリンク）と、`${@navigationRegistry.items()}` のリンク
+- フッター: 次の3つを常に出す（8.2）
+  - 「© OpenStreetMap contributors」（https://www.openstreetmap.org/copyright へのリンク）
+  - 「Weather data by Open-Meteo.com」（https://open-meteo.com/ へのリンク）と「CC BY 4.0」（https://creativecommons.org/licenses/by/4.0/ へのリンク）
+  - 「出典：気象庁ホームページ（潮位表）を加工して作成」
+- `<head>` で htmx、`htmx-setup.js`、`app.css` を読み込む。Leaflet は地図のある画面だけが `scripts` で読み込む
 
-**Dependencies**
-- Inbound: AppFactory — 起動時初期化 (P0)、SpotRecord / 将来の conditions ORM — Base 継承 (P0)、SpotsRouter / 他機能ルーター — `get_session` (P0)
-- External: SQLAlchemy 2.x (P0)
+```java
+package com.letsfishing.core.web;
 
-**Contracts**: Service [x] / State [x]
+public record NavigationItem(String label, String path, int order) {}
 
-##### Service Interface
-```python
-class Base(DeclarativeBase): ...
-
-class TZDateTime(TypeDecorator[datetime]):
-    impl = DateTime
-    cache_ok = True
-
-def build_engine(settings: Settings) -> Engine: ...
-def build_session_factory(engine: Engine) -> sessionmaker[Session]: ...
-def init_db(engine: Engine) -> None: ...
-def get_session(request: Request) -> Iterator[Session]:
-    """FastAPI 依存関数。request.app.state.session_factory からリクエスト単位の Session を生成し、終了時に close。"""
-@contextmanager
-def session_scope(session_factory: sessionmaker[Session]) -> Iterator[Session]:
-    """リクエスト外（起動フック等）用。正常終了で commit、例外で rollback、最後に close。"""
+public final class NavigationRegistry {
+    public NavigationRegistry(List<NavigationItem> items);  // Spring が全 Bean を渡す
+    public List<NavigationItem> items();                     // order の昇順
+}
 ```
-- Preconditions: `init_db` 呼び出し時点で、対象機能の ORM モジュールが import 済みであること（`FeatureModule` を定義する `feature.py` が保証する）
-- Postconditions: `init_db` 後、`Base.metadata` の全テーブルが存在する
-- Invariants: エンジン・セッションファクトリはアプリごとに1つ（`app.state.engine`、`app.state.session_factory`）。モジュールグローバルにしないことで、テストごとに別 DB を使える
-- テスト: 全機能のテストは `build_engine` を `tmp_path` 配下の一時ファイル SQLite で使う。インメモリ SQLite（`sqlite://`）はスレッド間で共有されず、TestClient のワーカースレッドから別 DB に見えるため使わない
-
-#### LayoutRegistry
-
-| Field | Detail |
-|-------|--------|
-| Intent | 共通レイアウトに描画するナビ項目と出典を保持・マージする |
-| Requirements | 8.1, 8.2, 8.10 |
-
-**Contracts**: State [x]
-
-##### State Management
-```python
-@dataclass(frozen=True)
-class NavItem:
-    label: str          # 例: "釣り場"
-    href: str           # 例: "/spots"
-    order: int = 100    # 昇順に表示
-
-@dataclass(frozen=True)
-class AttributionEntry:
-    key: str            # 重複排除キー: "osm" | "open_meteo" | "jma" | 機能が追加するキー
-    text: str           # 表示文言
-    url: str | None     # リンク先（なければ None）
-    license_note: str | None  # 例: "CC BY 4.0"
-
-REQUIRED_ATTRIBUTIONS: tuple[AttributionEntry, ...]   # 表示順 osm → open_meteo → jma（各要素の key）
-# osm:        "© OpenStreetMap contributors", https://www.openstreetmap.org/copyright
-# open_meteo: "Weather data by Open-Meteo.com", https://open-meteo.com/, "CC BY 4.0"
-# jma:        "出典：気象庁ホームページ（潮位表）を加工して作成", https://www.data.jma.go.jp/kaiyou/db/tide/suisan/index.php, "政府標準利用規約 2.0"
-
-@dataclass(frozen=True)
-class LayoutContext:
-    app_name: str
-    nav_items: tuple[NavItem, ...]
-    attributions: tuple[AttributionEntry, ...]
-
-def build_layout_context(app_name: str, nav_items: Iterable[NavItem],
-                         extra_attributions: Iterable[AttributionEntry]) -> LayoutContext: ...
-```
-- `REQUIRED_ATTRIBUTIONS` は出典の文言・URL・ライセンス表記の唯一の正本。`key` はアンダースコア区切り（`osm` / `open_meteo` / `jma`）で固定する。marine-conditions は自分の Attribution 定数（取得結果に付ける出典）を、`REQUIRED_ATTRIBUTIONS` から `key == "open_meteo"` / `key == "jma"` の要素を選んで組み立て、文言を重複定義しない（conditions → core の import は許可。core は機能を import しない）
-- `build_layout_context` は `REQUIRED_ATTRIBUTIONS` を先頭に置き、`extra_attributions` のうち `key` が既出のものは無視する（必須文言を機能側で上書きできない）。ナビ項目は `order`、`label` の順で並べる
-- 生成した `LayoutContext` は `app.state.layout` に保持し、`base.html` が `request.app.state.layout` から描画する
-
-#### FeatureRegistry
-
-| Field | Detail |
-|-------|--------|
-| Intent | 機能パッケージをアプリへ組み込むための登録データ型（後続機能の拡張点） |
-| Requirements | 8.10 |
-
-**Contracts**: Service [x]
-
-##### Service Interface
-```python
-StartupHook = Callable[[FastAPI], Awaitable[None] | None]
-# 引数は app。セッションファクトリは app.state.session_factory から得る（session_scope と併用）
-ShutdownHook = Callable[[FastAPI], Awaitable[None] | None]
-# 引数は app。HTTP クライアントのクローズなど後始末に使う
-
-@dataclass(frozen=True)
-class StaticMount:
-    url_path: str      # 例: "/static/spots"
-    directory: Path
-    name: str          # 例: "spots-static"（url_for 用）
-
-@dataclass(frozen=True)
-class FeatureModule:
-    name: str                                         # 例: "spots", "conditions"
-    routers: tuple[APIRouter, ...] = ()
-    static_mounts: tuple[StaticMount, ...] = ()
-    nav_items: tuple[NavItem, ...] = ()
-    attributions: tuple[AttributionEntry, ...] = ()
-    startup_hooks: tuple[StartupHook, ...] = ()       # init_db の後、機能順・登録順で実行
-    shutdown_hooks: tuple[ShutdownHook, ...] = ()     # lifespan 終了時、機能の逆順で実行
-```
-- フックの実行規則（lifespan、`app/core/app_factory.py`）:
-  - 起動: `init_db` の後、`features` の並び順に各機能の `startup_hooks` を順に呼ぶ。戻り値が awaitable なら await する。例外は起動失敗として送出する。その際、既に起動フックが完了した機能の `shutdown_hooks` を逆順に実行してから例外を再送出する（例: conditions の HTTP クライアントを閉じる）
-  - 終了: `features` の逆順に各機能の `shutdown_hooks` を順に呼ぶ（awaitable なら await）。例外は `logger.exception` で記録し、残りの終了フックの実行を続ける
-- 後続機能の組み込み手順（全機能向けの契約）:
-  1. `app/<feature>/orm.py` で `app.core.db.Base` を継承してテーブルを定義する（日時列は `TZDateTime`、現在時刻は `app.core.time.now_jst()`）
-  2. `app/<feature>/feature.py` で自機能の `orm` モジュールを import し、`<NAME>_FEATURE = FeatureModule(...)` を定義する（例: `CONDITIONS_FEATURE`、`COMPARISON_FEATURE`。観測地点マスタの初期投入などは `startup_hooks`、HTTP クライアントのクローズなどは `shutdown_hooks` に置く）
-  3. `app/main.py` の変更は「`feature.py` からの import 1行」と「`DEFAULT_FEATURES` への append 1要素」だけ
-  4. 出典の3件はコアが常に表示する。追加の出典が必要なときだけ `attributions` に別の `key` で渡す
-  5. 画面は `app/<feature>/templates/<feature>/...` に置き、`base.html` を継承する
-  6. 機能固有の設定は環境変数接頭辞 `LETSFISHING_<FEATURE>_` を使う（Settings 参照）
-- `DEFAULT_FEATURES` の意図した順序は `spots` → `conditions` → `comparison`（依存される側が先に起動し、後に終了する）。本 spec の時点では `SPOTS_FEATURE` のみ
-- `name` の重複はアプリ生成時に `ValueError`
-
-#### Templating
-
-| Field | Detail |
-|-------|--------|
-| Intent | 全機能で共有する `Jinja2Templates` インスタンス |
-| Requirements | 8.1, 8.10 |
-
-- `app/core/templates` と、`app/*/templates`（存在するもの）を探索ディレクトリにした単一の `templates: Jinja2Templates` を提供する。機能テンプレートは `<feature>/...` の名前空間に置く規約とし、名前衝突を防ぐ
-- Jinja のグローバルに `SpotType` などの機能固有値は登録しない（各ルーターがコンテキストで渡す）
-
-#### AppFactory
-
-| Field | Detail |
-|-------|--------|
-| Intent | 設定と機能モジュールからアプリを組み立てる |
-| Requirements | 8.5, 8.6, 8.7, 8.8, 8.9 |
-
-**Contracts**: Service [x] / API [x]
-
-##### Service Interface
-```python
-def create_app(settings: Settings | None = None,
-               features: Sequence[FeatureModule] = ()) -> FastAPI: ...
-```
-- 処理: `configure_logging()` → エンジン・セッションファクトリを `app.state` に格納 → `LayoutContext` を構築 → `/static/core` と各機能の静的ディレクトリをマウント → 各機能のルーターを登録 → lifespan 開始時に `init_db` と各 `startup_hooks`（機能順）を実行、終了時に各 `shutdown_hooks`（機能の逆順）を実行（規則は FeatureRegistry 参照）
-- 認証・セッションのミドルウェアは追加しない（8.8）
-
-##### API Contract
-| Method | Endpoint | Request | Response | Errors |
-|--------|----------|---------|----------|--------|
-| GET | / | — | 307 → `/spots` | — |
-| （任意） | 未定義パス | — | 404 `errors/not_found.html`（共通レイアウト、トップへのリンク） | — |
-
-- 404 ハンドラは `StarletteHTTPException` の 404 を受け、`Accept` に `text/html` を含む場合は HTML、そうでなければ JSON `{"detail": ...}` を返す
-
-#### Settings / Logging / TimeUtils / GeoConstants（summary）
-- `Settings`: `app_name: str = "LetsFishing"`、`database_url: str = "sqlite:///./data/letsfishing.db"`、環境変数接頭辞 `LETSFISHING_`
-- 環境変数接頭辞の規約: core は `LETSFISHING_`、各機能は自分の設定クラス（pydantic-settings）で `LETSFISHING_<FEATURE>_` を使う（例: `LETSFISHING_CONDITIONS_*`、`LETSFISHING_COMPARISON_CONFIG_PATH`）。core の `Settings` に機能固有の項目を追加しない
-- `logging_config.py`: `configure_logging() -> None`。`app` ロガー（`app.*` の親）を INFO レベルで stderr のハンドラに出力する。冪等（複数回の `create_app` でハンドラを重複追加しない）。`create_app` の先頭で呼ぶ。各モジュールは `logging.getLogger(__name__)` を使い、独自にハンドラを設定しない。アクセスログは uvicorn に任せる
-- `time.py`: `JST = ZoneInfo("Asia/Tokyo")`、`now_jst() -> datetime`（aware）、`ensure_aware(dt) -> datetime`（naive は `ValueError`）。`now_jst()` は全機能が使う唯一の時計（テストではこれをモンキーパッチして時刻を固定する）。`datetime.now()` を機能コードで直接呼ばない
-- `geo.py`（本 spec が所有し、全機能が共有する）:
-  ```python
-  JAPAN_LAT_RANGE: tuple[float, float] = (20.0, 46.0)    # 緯度（度）、両端を含む
-  JAPAN_LON_RANGE: tuple[float, float] = (122.0, 154.0)  # 経度（度）、両端を含む
-  TIDE_STATION_CODE_PATTERN: str = r"^[A-Z0-9]{2}$"      # 気象庁潮位表の地点記号の形式
-  ```
-  spots の入力検証と `spots` テーブルの CHECK 制約はこれらを参照する。marine-conditions も同じ定数を import して使う
-
-#### BaseLayout（summary）
-- `base.html`: `{% block title %}`、`{% block head_extra %}`（Leaflet などを機能側で追加）、ヘッダー（アプリ名、`layout.nav_items`）、`{% block content %}`、`partials/footer.html`。htmx 2.0.4 を全ページで読み込む
-- `footer.html`: `layout.attributions` を順に表示。`url` があればリンク、`license_note` があれば併記
-- `errors/not_found.html`: 「ページが見つかりません」とトップへのリンク。`message` を受け取れば差し替え（spots の「釣り場が見つかりません」に再利用）
-
-### spots
-
-#### SpotModels（公開 DTO）
-
-| Field | Detail |
-|-------|--------|
-| Intent | 他機能へ渡す釣り場の型 |
-| Requirements | 1.4, 7.1, 7.5, 7.7 |
-
-**Contracts**: State [x]
-
-```python
-class SpotType(StrEnum):
-    BREAKWATER = "breakwater"   # 堤防
-    ROCKY = "rocky"             # 磯
-    SURF = "surf"               # サーフ
-
-    @property
-    def label_ja(self) -> str: ...   # "堤防" | "磯" | "サーフ"
-
-class SpotDTO(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    id: int
-    name: str
-    lat: float                  # 緯度（度、WGS84）
-    lon: float                  # 経度（度、WGS84）
-    spot_type: SpotType
-    sea_bearing_deg: int        # 0〜359。岸から海へ向かう方向。北=0、時計回り
-    memo: str | None            # 空のメモは None
-    is_comparison_target: bool
-    tide_station_override: str | None  # 英大文字・英数字2文字（気象庁潮位表の地点記号）。存在確認はしていない
-```
-- `frozen=True` により、他機能が DTO を書き換えようとすると `ValidationError`。DTO は ORM と切り離された値なので保存内容に影響しない（7.7）
-- 緯度経度は全プロジェクトで度を前提とし、`lat` / `lon` を単位なしの名前で使う（単位命名規約の例外として明記）
-
-#### SpotRecord（ORM、非公開）
-
-| Field | Detail |
-|-------|--------|
-| Intent | `spots` テーブルのマッピング |
-| Requirements | 1.3, 2.2, 8.6 |
-
-- 定義は「Data Models / Physical Data Model」を参照。`app.spots` の外から import しない
-
-#### SpotInput（入力検証、非公開）
-
-| Field | Detail |
-|-------|--------|
-| Intent | フォーム値の検証・正規化と、日本語のフィールド別エラーへの変換 |
-| Requirements | 1.5, 1.6, 1.7, 2.1, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.10, 3.1, 5.3 |
-
-**Contracts**: Service [x]
-
-```python
-from app.core.geo import JAPAN_LAT_RANGE, JAPAN_LON_RANGE, TIDE_STATION_CODE_PATTERN
-
-NAME_MAX_LEN = 50
-MEMO_MAX_LEN = 1000
-# 座標範囲・観測地点コード形式は app.core.geo の定数を参照し、ここでは再定義しない
-
-class SpotInput(BaseModel):
-    name: str                         # strip 後 1〜50 文字
-    lat: float                        # JAPAN_LAT_RANGE（20.0〜46.0）
-    lon: float                        # JAPAN_LON_RANGE（122.0〜154.0）
-    spot_type: SpotType
-    sea_bearing_deg: int              # 0〜359（小数文字列は不可）
-    memo: str | None = None           # strip 後空なら None、1000 文字以下
-    is_comparison_target: bool = True
-    tide_station_override: str | None = None  # strip・upper 後、空なら None、TIDE_STATION_CODE_PATTERN に一致
-
-FormErrors = dict[str, str]          # フィールド名 → 日本語メッセージ。位置欄は "location" キー
-
-def parse_spot_form(form: Mapping[str, str]) -> SpotInput | FormErrors: ...
-```
-- `lat` / `lon` のどちらかが空なら `location` に「地図をクリックして位置を指定してください」（2.3）。範囲外なら `location` に「日本周辺（緯度20〜46度、経度122〜154度）の範囲外です」（2.4。数値は `JAPAN_LAT_RANGE` / `JAPAN_LON_RANGE` から組み立てる）
-- チェックボックス `is_comparison_target` は値の有無で真偽を決める（フォーム未送信時の既定値は新規画面のチェック状態で 1.5 を満たす）
-- 一つの呼び出しで全フィールドのエラーを集めて返す（2.9）
-- 観測地点コードは形式のみ。存在確認はしない（2.10）
-
-#### SpotService
-
-| Field | Detail |
-|-------|--------|
-| Intent | 釣り場の唯一の書き込み経路と、他機能向けの読み取り口 |
-| Requirements | 1.3, 1.6, 1.7, 2.2, 4.1, 4.5, 4.6, 5.2, 5.3, 5.4, 5.5, 6.2, 6.4, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7 |
-
-**Responsibilities & Constraints**
-- 書き込み関数は1呼び出し＝1トランザクションで、成功時に commit、例外時に rollback する
-- 返り値は常に `SpotDTO`。`SpotRecord` を外へ返さない
-- 一覧の並び順は `name` の昇順（SQLite の既定照合順）、同名はありえないので安定
-- 名前の重複確認は「strip 後の名前が一致し、id が自分以外」（5.5）。DB の UNIQUE 制約違反（`IntegrityError`）も `DuplicateSpotNameError` に変換する（同時登録の競合対策）
-
-**Dependencies**
-- Inbound: SpotsRouter — UI 操作 (P0)、spot-comparison — 読み取り (P0)、marine-conditions は直接依存しない（座標とコードは comparison 経由で引数として渡る）
-- Outbound: SpotRecord、Database (P0)
-
-**Contracts**: Service [x]
-
-##### Service Interface
-```python
-class SpotRegistryError(Exception): ...
-class SpotNotFoundError(SpotRegistryError):
-    spot_id: int
-class DuplicateSpotNameError(SpotRegistryError):
-    name: str
-
-# --- 公開（他機能が使ってよい読み取り関数） ---
-def list_spots(session: Session) -> list[SpotDTO]: ...
-def list_comparison_targets(session: Session) -> list[SpotDTO]: ...
-def get_spot(session: Session, spot_id: int) -> SpotDTO | None: ...
-
-# --- spots 内部（SpotsRouter 専用の書き込み関数） ---
-def create_spot(session: Session, data: SpotInput) -> SpotDTO: ...                  # raises DuplicateSpotNameError
-def update_spot(session: Session, spot_id: int, data: SpotInput) -> SpotDTO: ...    # raises SpotNotFoundError, DuplicateSpotNameError
-def set_comparison_target(session: Session, spot_id: int, value: bool) -> SpotDTO: ...  # raises SpotNotFoundError
-def delete_spot(session: Session, spot_id: int) -> None: ...                        # raises SpotNotFoundError
-```
-- Preconditions: `session` は `get_session`（リクエスト内）または `session_scope`（リクエスト外）で得たもの
-- Postconditions: `get_spot` は存在しなければ `None`（7.4、例外にしない）。`list_comparison_targets` は `is_comparison_target=True` のみを `list_spots` と同じ順序で返す（7.2）。書き込み関数は `updated_at` を `now_jst()` に更新する
-- `SQLAlchemyError`（障害）はそのまま送出し、SpotsRouter が 1.8 のメッセージに変換する
-
-#### SpotsRouter
-
-| Field | Detail |
-|-------|--------|
-| Intent | 釣り場の画面と htmx 部分更新 |
-| Requirements | 1.3, 1.8, 2.9, 4.1, 4.4, 4.5, 5.1, 5.2, 5.3, 5.4, 6.1, 6.2, 6.3, 6.4 |
-
-**Contracts**: API [x]
-
-##### API Contract
-| Method | Endpoint | Request | Response | Errors |
-|--------|----------|---------|----------|--------|
-| GET | /spots | query `notice`（`created`/`updated`/`deleted`/`not_found`、任意） | 200 `spots/list.html` | — |
-| GET | /spots/new | — | 200 `spots/form.html`（`is_comparison_target` チェック済み） | — |
-| POST | /spots | form: name, lat, lon, spot_type, sea_bearing_deg, memo, is_comparison_target, tide_station_override | 303 → `/spots?notice=created` | 422 フォーム再表示（入力保持＋エラー）、500 フォーム再表示（保存失敗メッセージ） |
-| GET | /spots/{spot_id}/edit | — | 200 `spots/form.html`（現在値） | 404 `errors/not_found.html`（釣り場が見つかりません） |
-| POST | /spots/{spot_id} | 同上 form | 303 → `/spots?notice=updated` | 404、422、500 |
-| POST | /spots/{spot_id}/comparison-target | form: `value`（`true`/`false`） | 200 `spots/partials/spot_row.html` | 404 → レスポンスヘッダー `HX-Redirect: /spots?notice=not_found` |
-| DELETE | /spots/{spot_id} | htmx（`hx-confirm` で事前確認） | 200 + `HX-Redirect: /spots?notice=deleted` | 404 相当: 200 + `HX-Redirect: /spots?notice=not_found` |
-
-- 一覧の地図用データは `list.html` に `tojson` で埋め込む（id, name, lat, lon, spot_type ラベル, sea_bearing_deg, 編集 URL）。別 API は設けない
-- 削除の確認取消（6.3）は `hx-confirm` によりリクエスト自体が送られないことで満たす
-- `notice` は固定キーのみ解釈し、それ以外は無視する（任意文字列をそのまま表示しない）
-- 比較対象フラグは「切り替え」ではなく目標値 `value` を送る（二重送信でも結果が同じ）
-
-#### SpotsFeature（summary）
-- `SPOTS_FEATURE = FeatureModule(name="spots", routers=(router,), static_mounts=(StaticMount("/static/spots", <spots/static>, "spots-static"),), nav_items=(NavItem("釣り場", "/spots", 10),))`
-- モジュール先頭で `app.spots.orm` を import し、`spots` テーブルを `Base.metadata` に登録する
-
-#### SpotMapScript（summary）
-
-| Field | Detail |
-|-------|--------|
-| Intent | Leaflet による地図表示、位置・方位の入力補助、一覧マーカー |
-| Requirements | 1.1, 1.2, 2.9, 3.3, 3.4, 3.5, 4.2, 4.3, 8.3, 8.4 |
-
-- 公開関数（グローバル `SpotMap` 名前空間）:
-  - `createBaseMap(elementId)`: OSM 標準タイル（`maxZoom: 19`、attribution「© OpenStreetMap contributors」＋ copyright へのリンク）。初期表示は日本全体（中心 36.5, 137.0、ズーム 5）
-  - `initSpotFormMap(config)`: フォームの lat/lon/方位入力欄と連動。クリックでマーカー設置（1.1）、ドラッグで更新（1.2）、方位入力の `input` イベントで矢印再描画（3.3）、「地図で方位を指定」ボタン後の次のクリックで `computeBearingDeg` を方位欄へ反映（3.4）、位置未指定時は案内表示のみ（3.5）。初期値（編集時や 422 再表示時）があればマーカーと矢印を復元（2.9、5.1）
-  - `initSpotListMap(elementId, spots)`: 全マーカー表示、`fitBounds`（4.2）。0件なら日本全体。ポップアップに名前・種別・方位・編集リンク（4.3）
-  - `computeBearingDeg(lat1, lon1, lat2, lon2) -> int`: 大圏初期方位を 0〜359 の整数（四捨五入、360 は 0）で返す純粋関数
-- 矢印は釣り場から方位方向へ約 500 m の折れ線（`L.polyline`）で描く
-- タイルの先読み・オフライン保存プラグインは使わない。`L.tileLayer` の既定動作（表示範囲＋既定バッファ）のみ（8.4）
-
-#### SpotList / SpotForm 画面（summary）
-- `list.html`: `base.html` 継承、`head_extra` で Leaflet CSS/JS と `spot_map.js`。新規登録ボタン、`notice` メッセージ、地図、表（名前、種別ラベル、方位「180°」、比較対象チェックボックス（`hx-post` で `spot_row.html` 差し替え）、観測地点コード、編集リンク、削除ボタン（`hx-delete` + `hx-confirm="「{name}」を削除しますか？"`））。0件なら空状態メッセージと新規登録リンク（4.4）
-- `form.html`: 新規・編集共通。地図、lat/lon（読み取り専用表示＋hidden ではなく readonly の入力欄で送信）、名前、種別ラジオ（3択、1.4）、方位の数値入力（0〜359、ヘルプ「岸から海を向いた方角。北=0°、東=90°、南=180°、西=270°。例: 南に開けた海岸は180°」3.2）、「地図で方位を指定」ボタン、メモ、比較対象チェックボックス、観測地点コード（ヘルプ「通常は空欄。空欄なら最寄りの観測地点が自動で使われます」）。フィールド別エラーと全体エラーの表示領域
-
-## Data Models
-
-### Domain Model
-- 集約: 釣り場（Spot）1つ。他エンティティとの関連は持たない
-- 値オブジェクト: 種別（SpotType）、海側の方位（0〜359 の整数度）、位置（緯度・経度）
-- 不変条件: 名前は strip 後に一意で 1〜50 文字。位置は日本周辺の範囲内。方位は 0〜359。観測地点コードは None か英大文字英数字2文字。メモは None か 1〜1000 文字
-
-### Physical Data Model（SQLite）
-
-**テーブル `spots`**
-| Column | Type | Constraints | Notes |
-|--------|------|-------------|-------|
-| id | INTEGER | PK, autoincrement | |
-| name | VARCHAR(50) | NOT NULL, UNIQUE | strip 済み |
-| lat | FLOAT | NOT NULL, CHECK 20 ≤ lat ≤ 46 | 度 |
-| lon | FLOAT | NOT NULL, CHECK 122 ≤ lon ≤ 154 | 度 |
-| spot_type | VARCHAR(16) | NOT NULL, CHECK IN ('breakwater','rocky','surf') | SQLAlchemy `Enum(SpotType, native_enum=False, values_callable=...)` で値を保存 |
-| sea_bearing_deg | INTEGER | NOT NULL, CHECK 0 ≤ x ≤ 359 | |
-| memo | TEXT | NULL | |
-| is_comparison_target | BOOLEAN | NOT NULL, DEFAULT 1 | |
-| tide_station_override | VARCHAR(2) | NULL | 形式のみ検証 |
-| created_at | TZDateTime | NOT NULL | UTC で保存、Asia/Tokyo で読み出し |
-| updated_at | TZDateTime | NOT NULL | 同上 |
-
-- インデックス: `name` の UNIQUE インデックスのみ（件数は数十件規模）
-- CHECK 制約は SpotInput の検証と同じ `app.core.geo` の定数（`JAPAN_LAT_RANGE` / `JAPAN_LON_RANGE`）から生成する二重の防御。CHECK 違反は通常経路では起こらない。`tide_station_override` の形式は SQLite の CHECK では正規表現を使えないため SpotInput のみで検証する
-
-### Data Contracts & Integration
-- 他機能への受け渡しは Python 呼び出しで `SpotDTO` を返す（シリアライズ不要）。JSON が必要な場合は `SpotDTO.model_dump(mode="json")`（`spot_type` は値文字列）
-- marine-conditions への受け渡しは spot-comparison が `SpotDTO.lat` / `lon` / `tide_station_override` を引数として渡す想定。spots と conditions は互いに import しない
-
-## Error Handling
-
-### Error Strategy
-- 入力エラーはフィールド単位で集約し、422 でフォームを再表示（入力値・マーカー・矢印を保持）
-- 対象なしは編集画面では 404 画面、htmx 操作では `HX-Redirect` で一覧へ戻し「釣り場が見つかりませんでした（他の利用者が削除した可能性があります）」を表示
-- DB 障害（`SQLAlchemyError`）はロールバックし、フォーム操作では 500 でフォーム再表示＋「保存できませんでした。時間をおいて再度お試しください」、それ以外は共通の 500 応答
-
-### Error Categories and Responses
-| Category | Trigger | Response | Requirement |
-|----------|---------|----------|-------------|
-| 入力エラー | `parse_spot_form` が `FormErrors` | 422 + フィールド別メッセージ | 2.1〜2.9 |
-| 名前重複 | `DuplicateSpotNameError` | 422 + 名前欄メッセージ | 2.2, 5.5 |
-| 対象なし | `SpotNotFoundError` / `get_spot` が None | 404 画面 / `HX-Redirect ...not_found` | 5.4, 6.4 |
-| 保存失敗 | `SQLAlchemyError` | 500 + フォーム再表示 | 1.8 |
-| 未定義パス | Starlette 404 | 共通レイアウトの 404 画面 | 8.9 |
-
-### Monitoring
-- 標準 `logging`。`create_app` が `configure_logging()` で `app.*` ロガーを INFO で stderr に出す。DB 障害は `logger.exception` で記録。終了フックの失敗も同様に記録する。アクセスログは uvicorn に任せる
-
-## Testing Strategy
-
-### Unit Tests
-- `parse_spot_form`: 名前の空・51文字・前後空白、緯度経度の欠落と範囲外（境界 20/46/122/154 を含む）、種別外の値、方位 -1/360/"12.5"、メモ 1001 文字、観測地点コード「tk」→「TK」、「TOK」「T!」はエラー、空→None、複数エラーの同時返却（1.5〜1.7、2.1〜2.8、2.10）
-- `TZDateTime`: aware 値の往復で Asia/Tokyo aware が返る、naive は ValueError
-- `build_layout_context`: 必須3出典が常に先頭（key が `osm` / `open_meteo` / `jma` の順）、同 key の追加は無視、別 key は追加（8.2、8.10）
-- 設定・時刻・地理定数: `LETSFISHING_DATABASE_URL` で保存先が変わる、`now_jst()` が Asia/Tokyo aware、`app.core.geo` の定数値（8.5、8.10）
-- `SpotType.label_ja` と `SpotDTO` の frozen（変更で ValidationError）（1.4、7.5、7.7）
-
-### Integration Tests（tmp_path の一時ファイル SQLite。インメモリ DB は使わない）
-- `create_spot` → `list_spots` が名前順で返る、`list_comparison_targets` がフラグ有効のみを同順で返す、`get_spot` 不在で None（7.1〜7.4）
-- 重複名の作成・更新で `DuplicateSpotNameError`、自分自身の名前での更新は成功（2.2、5.5）
-- `update_spot` で観測地点コードを空にすると None になる（5.3）、`delete_spot` / `update_spot` / `set_comparison_target` の不在 id で `SpotNotFoundError`（5.4、6.4）
-- `create_app` → 登録 → アプリを作り直し（同じ DB ファイル）→ 釣り場が残っている。DB ファイルがない状態での起動で自動作成（8.5、8.6）
-- テスト用 `FeatureModule`（ダミールーター＋`base.html` 継承テンプレート＋追加出典＋起動・終了フック）を渡すと、ナビ・フッター・起動フック実行が反映される（8.10）
-- フック: 同期・非同期の起動フックがともに `app` を受け取り機能順に実行される（`app.state.session_factory` が使える）、終了フックが機能の逆順に実行される、失敗する終了フックがあっても残りが実行されログに記録される、`configure_logging` を複数回呼んでもハンドラが重複しない（8.10）
-
-### HTTP Tests（TestClient）
-- `GET /` が `/spots` へリダイレクト、未定義パスで共通レイアウトの 404（8.7、8.9）
-- 全画面のフッターに3出典の文言と Open-Meteo リンク・CC BY 4.0 が含まれる、認証なしで全画面が 200（8.1、8.2、8.8）
-- `POST /spots` 正常系で 303 と一覧に表示、検証エラーで 422 と入力値保持、DB 障害（service をモンキーパッチで `OperationalError`）で 500 と保存失敗メッセージ（1.3、1.8、2.9）
-- 一覧の空状態メッセージ、一覧の列内容（種別ラベル、方位、観測地点コード）、地図データの埋め込み（4.1、4.4）
-- `POST /spots/{id}/comparison-target` で行パーシャルが返り値が保存される、`DELETE /spots/{id}` で `HX-Redirect`、不在 id での各操作（4.5、5.4、6.2、6.4）
-- 編集画面に現在値が入っている（5.1）、新規画面の比較対象チェック済み（1.5）、方位ヘルプ文言（3.2）、`hx-confirm` 属性の存在（6.1）
-
-### E2E Tests（任意、pytest-playwright。OSM タイル要求はルートでブロックしてネットワークに出ない）
-- 新規画面で地図クリック → lat/lon 反映、マーカードラッグ → 更新（1.1、1.2）
-- 方位入力で矢印が描画、方位指定モードで真東クリック → 90 付近、位置未指定時は案内表示（3.3〜3.5）
-- 一覧でマーカーのポップアップに名前と編集リンク（4.2、4.3）、地図の帰属表示（8.3）
-
-## Security Considerations
-- 認証なし（信頼できる少人数前提、8.8）。インターネットに公開する場合の保護は運用側（リバースプロキシ等）の責任とし、本 spec の対象外
-- Jinja2 の自動エスケープを有効のまま使う（名前・メモは利用者入力）。地図データは `tojson` で埋め込む
-- `notice` パラメータは固定キーのみ解釈
-- CDN スクリプトは版固定＋SRI
-
-## Performance & Scalability
-- 想定規模: 釣り場数十件、同時利用者数人。一覧は全件取得で十分（ページングなし）
-- SQLite への書き込みは低頻度。同期セッションで問題ない
+- `spots` は `SpotsConfig` で `new NavigationItem("釣り場", "/spots", 10)` を登録する
+
+#### HomeController、エラー画面、GlobalExceptionHandler、RequestIdFilter
+
+| 項目 | 内容 |
+|---|---|
+| 役割 | トップページ、存在しない画面、想定外の失敗、要求 ID |
+| 要件 | 8.7、8.9（あわせて steering の error-handling.md） |
+
+- `HomeController`: `GET /` を `letsfishing.web.home-path`（既定 `/spots`）へ相対リダイレクトする（8.7）。`core` は `spots` の型に依存しない
+- `error/404.html`: Spring Boot の既定のエラー処理（`BasicErrorController`）が、存在しない画面のときに描く。共通レイアウトの中に「ページが見つかりません」とトップへの導線を出す（8.9）
+- `GlobalExceptionHandler`: `@ControllerAdvice` の最も低い優先度で `Exception` を受け、ERROR のログ（スタックトレース付き）を1回出し、500 を返す。htmx の要求（`HX-Request` ヘッダー）なら `fragments/error-panel`、そうでなければ `error/5xx` を描き、要求 ID だけを表示する。Spring MVC の 4xx の例外（`ErrorResponse` を実装するもの）は扱わず、既定の処理に任せる
+- `RequestIdFilter`: `X-Amzn-Trace-Id` があればそれを、なければ新しい UUID を MDC の `requestId` と要求の属性に入れる。要求が終わったら MDC から消す
+- `htmx-setup.js`: `htmx.config.responseHandling` を「204 は差し替えない、2xx・404・409・422 は差し替える、5xx はエラーとして差し替える、その他はエラーで差し替えない」にする。`htmx:sendError` を受けて、要求の差し替え先に `fragments/error-panel` と同じ見た目のメッセージと再読み込みの操作を出す
+
+### ブラウザの部品（概要だけ）
+
+| 部品 | 役割 | 要件 |
+|---|---|---|
+| `core/base-map.js` | `createBaseMap(element)` で Leaflet の地図を作る。タイルは `https://tile.openstreetmap.org/{z}/{x}/{y}.png`（最大ズーム 19）、出典「© OpenStreetMap contributors」。`JAPAN_BOUNDS`（緯度 20〜46、経度 122〜154）を表示する関数を持つ。先読みのプラグインは使わない | 8.3、8.4、4.4 |
+| `spots/geo.js` | `initialBearingDeg(from, to)`: 大圏の初期方位を整数に丸め、0〜359 に収める | 3.1、3.4 |
+| `spots/spot-form-map.js` | フォームの値から地図の状態を作る（再表示でもマーカーと矢印を戻す）。クリックとドラッグで緯度・経度（小数第6位まで）を更新し、緯度・経度の入力欄を直接変えたときもマーカーを動かす。方位の入力に合わせて矢印（回転させた `DivIcon`）を描き直す。方位指定のモードを持ち、位置が未指定なら案内を出して方位を変えない | 1.1、1.2、2.9、3.3、3.4、3.5、5.1 |
+| `spots/spot-list-map.js` | `data-spots` の JSON からマーカーを置く。1件以上なら全マーカーが収まる範囲（1件ならその地点をズーム 12）、0件なら日本全体を表示する。ポップアップは DOM と `textContent` で作り、名前・種別・方位・編集画面へのリンクを出す | 4.2、4.3、4.4 |
+
+- E2E テストのために、地図の状態（マーカーの有無、矢印の角度、案内の表示）を DOM の `data-*` 属性にも反映する
+
+## データモデル
+
+### ドメインモデル
+- 集約は `Spot` の1つだけ。集約の間の参照はない
+- 登録・編集の業務ルール: 名前は 1〜50 文字で一意（一意性は保存時に確かめる）、位置は日本周辺、メモは 1000 文字以下
+- 常に守る構造上の制約: 名前が空でない、座標が地球上の範囲、方位は 0〜359、観測地点コードは英大文字 2 文字か `null`（DB の制約と同じ範囲）
+- ドメインイベントは持たない（他のモジュールは要求のたびに読み取る）
+
+### 物理データモデル（`V1__create_spot.sql`）
+
+| 列 | 型 | 制約 | 対応する値 |
+|---|---|---|---|
+| id | uuid | PRIMARY KEY | `SpotId` |
+| name | varchar(50) | NOT NULL、UNIQUE（`spot_name_key`） | `SpotName`（前後の空白を除いたもの） |
+| latitude | double precision | NOT NULL、CHECK -90〜90 | `Coordinates.latitude` |
+| longitude | double precision | NOT NULL、CHECK -180〜180 | `Coordinates.longitude` |
+| spot_type | varchar(20) | NOT NULL、CHECK IN ('BREAKWATER', 'ROCKY', 'SURF') | `SpotType` の定数名 |
+| seaward_bearing_deg | smallint | NOT NULL、CHECK 0〜359 | `SeawardBearing` |
+| memo | varchar(1000) | NULL 可 | メモ |
+| comparison_target | boolean | NOT NULL、DEFAULT true | 比較対象フラグ |
+| tide_station_code | varchar(2) | NULL 可 | `TideStationCode` |
+
+- 日本周辺の範囲は業務ルールなので DB の CHECK には入れず、ドメインと入力の検証で守る（範囲を変えるときにマイグレーションを要らなくする）
+- 名前順の並びはアプリで行うので、名前の索引は一意制約のものだけで足りる
+- 今後の列の追加・削除は、後方互換のマイグレーションの手順（deployment.md、ADR-0016）に従う
+
+## 設定
+
+| キー | 値 | 理由 |
+|---|---|---|
+| `spring.profiles.default` | `local` | `./gradlew bootRun` だけで起動できる（8.5） |
+| `spring.jpa.open-in-view` | `false` | architecture.md |
+| `spring.jpa.hibernate.ddl-auto` | `validate` | スキーマは Flyway で作り、ずれは起動時に見つける |
+| `spring.messages.basename` | `i18n/core,i18n/spots` | 文言をモジュールごとに分ける。後続のモジュールはここに1つ足す |
+| `server.tomcat.use-relative-redirects` | `true` | deployment.md（CloudFront の背後） |
+| `server.shutdown` | `graceful` | deployment.md |
+| `server.error.include-stacktrace`、`include-message` | `never` | error-handling.md |
+| `management.endpoint.health.probes.enabled` | `true` | ALB のヘルスチェック（`/actuator/health/readiness`） |
+| `logging.structured.format.console`（prod） | `ecs` | 構造化ログ（JSON）。`requestId` を含める |
+| `letsfishing.web.home-path` | `/spots` | トップページの遷移先（8.7） |
+
+- ローカル（`local`）: `spring-boot-docker-compose` が `compose.yaml` の PostgreSQL を起動して接続する。データは名前付きボリュームに残る（8.6）
+- 本番（`prod`）: DB の接続先と資格情報は環境変数（ECS のタスク定義の `secrets`）から受け取る
+
+## エラー処理
+
+### 方針
+steering の error-handling.md に従う。この機能に固有の点だけを書く。
+
+| 場面 | 分類 | 応答 | ログ |
+|---|---|---|---|
+| フォームの入力の誤り（2.1、2.3〜2.8） | 入力の誤り | 422、全項目のエラーと入力値付きでフォームを再表示 | なし |
+| 名前の重複（2.2） | 業務ルールの違反 | 422、名前欄のエラーとして再表示（他の入力の誤りとまとめて出す） | DEBUG |
+| 編集・切り替え・削除の対象がない（5.4、6.4） | 業務ルールの違反 | 404 の画面か部分 HTML。削除だけは一覧へ移って告知を出す | DEBUG |
+| 保存の失敗（1.8） | 想定外の失敗（例外として扱う） | 503、「保存できませんでした」と入力値付きでフォームを再表示 | ERROR（フォームのコントローラーで1回） |
+| 入力の誤りの再表示の途中での読み出しの失敗（名前の使用可否の判定、編集の再表示での読み直し） | 想定外の失敗 | 500、共通のエラー画面（読み出しの失敗は変換しない方針どおり。1.8 は保存の失敗だけを対象にする） | ERROR（共通のハンドラで1回） |
+| 値の型が合わない、UTF-8 として読めない値 | 入力の誤り | 400、共通レイアウトの `error/4xx`（core の共通のハンドラ） | DEBUG |
+| 読み出しの失敗、その他の例外 | 想定外の失敗 | 500、共通のエラー画面か部分 HTML（要求 ID だけ） | ERROR（共通のハンドラで1回） |
+| 存在しない画面（8.9） | – | 404、共通レイアウトの中の案内 | なし |
+
+- 名前の重複は error-handling.md の表では 409 だが、フォームの再表示をほかの入力の誤りと同じ扱いにするため 422 にする（1つの応答に複数の項目のエラーをまとめて出す、2.9）
+- 保存の失敗だけは共通のハンドラに任せず、フォームを再表示する（要件 1.8。research.md の判断を参照）
+
+### 監視
+- 釣り場のメモの本文はログに出さない（error-handling.md）
+- ERROR は、保存の失敗と想定外の失敗だけで出る。ALB の 5xx のアラームで気づける
+
+## テスト戦略
+
+### 単体テスト（Spring を起動しない）
+- `SpotName`: 前後の空白（全角スペースを含む）を除く、0文字と51文字（絵文字を含む、コードポイントで数える）を拒否する（2.1、2.2）
+- `TideStationCode`: `"ab"` を `"AB"` に揃える、3文字や記号を拒否する、実在しないコードも受け付ける（1.7、2.8、2.10）
+- `Spot`: 登録では日本周辺の範囲の両端（20、46、122、154）を受け付け、外を拒否する。メモ 1000 文字を受け付け 1001 文字を拒否する（2.4、2.7）。`Spot.restore` は日本周辺の外の座標や 1001 文字のメモでも復元できる（業務ルールを後で変えても保存済みの釣り場を読める、8.6）
+- `SpotOrder`: 日本語の名前を決まった順に並べ、同じ名前の順位は識別子で決まる（4.1、7.2）
+- `ManageSpotsService`（フェイクの `SpotRepository`）: 重複で `DuplicateSpotNameException`、編集で自分の名前は重複にしない、観測地点コードの空欄で上書きを解除する、存在しない識別子で `SpotNotFoundException`、メモが空白だけなら `null`（2.2、5.3、5.4、5.5、6.4）
+- `FindSpotsService`: 比較対象だけの一覧が全件と同じ順で絞られている、存在しない識別子で `Optional.empty()`、返したリストを変更できない（7.2、7.4、7.7）
+
+### 結合テスト
+- `SpotPersistenceAdapterTest`（Testcontainers の PostgreSQL 17）: 空の DB に Flyway のマイグレーションが通る（8.5）。保存・上書き・削除・`existsByName` の除外が動く。同じ名前を2件保存すると `DuplicateSpotNameException` になる（2.2）
+- 再起動しても保持すること（8.6）: 同じコンテナに対してアプリのコンテキストを2回起動し、1回目に保存した釣り場を2回目に読める
+- `SpotFormControllerTest`（`@WebMvcTest`）: 複数の項目の入力の誤りと重複が同時に 422 で表示され、入力値（緯度・経度・方位を含む）が残る（2.1〜2.9）。`SpotStorageException` で 503 とメッセージと入力値（1.8）。存在しない識別子の編集で 404 と一覧への導線（5.4）。新規の比較対象の初期値（1.5）。種別の3つの選択肢（1.4）。方位の説明の表示（3.2）
+- `SpotListControllerTest`（`@WebMvcTest`）: 名前順の一覧と日本語の種別、観測地点コードの表示（4.1）。0件の案内（4.4）。切り替えが部分 HTML を返す（4.5）。削除の `HX-Redirect` と、対象がないときの `notice=not-found`（6.2、6.4）。名前に `<script>` を含んでも、`data-spots` の中でエスケープされる
+- `CommonLayoutTest`（`@SpringBootTest` + MockMvc）: すべての画面のフッターに3つの出典がある（8.2）。ヘッダーにナビゲーションがある（8.1）。`/` が `/spots` へリダイレクトする（8.7）。存在しない URL が共通レイアウトの 404 になる（8.9）。想定外の例外が要求 ID だけの 5xx になる
+- `ModularityTest` と `HexagonalArchitectureTest`: モジュールの依存、公開 API 以外への依存、`spots::query` に含まれる型が `FindSpotsUseCase`・`SpotView`・`SpotId`・`SpotType` だけであること、ヘキサゴナルの向き、`domain` と `application` が素の Java であること
+
+### アーキテクチャの図の生成（`./gradlew architectureDocs`）
+- `ArchitectureDocumentationTest` は Spring Modulith の `Documenter` で、全モジュールの依存の図、モジュールごとの図、Application Module Canvas を `docs/architecture/generated/` に書き出す。通常の `./gradlew test` では実行せず（タグで除外）、ソースツリーを書き換えない
+- `architectureDocs` タスクは、生成のあとに PlantUML で `.puml` を SVG に変換する。変換はローカルで完結させ、外部の描画サーバーは使わない（Graphviz に頼らない配置エンジンを使えるかは実装時に確かめる）
+- 生成し直しても差分が出ないこと（2回続けて実行して同じ出力になること）を確かめる。CI ではプルリクエストのたびに生成し直し、差分が出たら失敗にする（ADR-0018）
+
+### E2E テスト（Playwright for Java、`./gradlew e2eTest`）
+採用の判断は ADR-0017 に記録し、tech.md の「テスト」と deployment.md の「CI/CD の流れ」に同期した。OSM のタイルの要求は Playwright で差し止め、空の画像を返す。テストからネットワークに出ない。
+
+- **実行する場所**: ローカルでは `./gradlew e2eTest` で実行する。CI ではプルリクエストのたびに `./gradlew build` に続けて実行し、失敗したらマージしない。CI のワークフローはこの spec の対象外なので、deployment の作業への申し送りとする（「再検証が必要になる変更」を参照）
+- **前提**: Docker（Testcontainers）と、Playwright のブラウザ（Chromium）。ブラウザは `e2eTest` タスクの前に Playwright の CLI で取得する
+- 新規登録: 地図のクリックで緯度・経度が入り、マーカーのドラッグで更新され、保存すると一覧に出る（1.1、1.2、1.3）
+- 方位: 数値の入力で矢印の角度が変わる。方位指定のモードで真南の地点をクリックすると 180 前後が入る。位置が未指定なら案内が出て方位は変わらない（3.3、3.4、3.5）
+- 入力の誤りの再表示: 誤った値で保存すると、マーカーと矢印が入力した位置と方位のまま残る（2.9）
+- 一覧の地図: 全マーカーが表示範囲に収まり、マーカーのポップアップに名前・種別・方位・編集へのリンクが出る。地図に OSM の出典が出る（4.2、4.3、8.3）
+- 比較対象の切り替えと削除: 切り替えてもページは読み直されない。削除の確認を取り消すと何も変わらず、同意すると一覧と地図から消える（4.5、6.1、6.2、6.3）
+
+## セキュリティ
+
+- 認証と認可は持たない（ADR-0015、8.8）。Spring Security を入れないので CSRF の対策もない。URL を知っている人は誰でも釣り場を変更できることを前提とする
+- 利用者が入力した文字列（名前、メモ）は、Thymeleaf の `th:text` と属性のエスケープで出す。地図のポップアップは `textContent` で作り、HTML として解釈しない
+- SQL は JPA の引数付きの問い合わせだけを使う
+
+## 性能
+
+- 想定は数十件の釣り場と数人の利用者。一覧は全件を読んでからアプリで並べる
+- 100件を超えて一覧の表示が遅くなったら、DB の照合順序（ICU）での並び替えか、ページ分けを検討する

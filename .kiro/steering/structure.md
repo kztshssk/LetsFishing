@@ -1,73 +1,92 @@
 # プロジェクト構成
 
-> 新規プロジェクトのため、ここに書くのは採用予定の構成方針。詳細なパスは各 spec の design で確定させ、確定したらこのファイルと同期する。
+> ベースパッケージは `com.letsfishing`（spot-registry で確定）。詳細なパスは各 spec の design で確定させ、確定したらこのファイルと同期する。
+> 判断の理由・比較した案・見直す条件は ADR を正本とする（[ADR-0004](../../docs/adr/0004-feature-modules-hexagonal.md)、[ADR-0005](../../docs/adr/0005-three-domains-one-way-dependency.md)）。判断を変えるときは、先に ADR を書いてからこのファイルを同期する。
 
 ## 構成の考え方
 
-**機能領域ごと（feature-first）に分け、各領域の中をレイヤーに分ける。**
+**機能領域ごと（feature-first）にパッケージを分け、各領域の中をヘキサゴナル（ports & adapters）で構成する。** Gradle のモジュールは1つにし、領域の境界はパッケージと Spring Modulith の検証で守る。レイヤーと依存の規約の詳細は `architecture.md` を正本とする。
 
-roadmap の「境界の方針」 に合わせて、変更される理由が異なる3つの領域をパッケージとして分ける。
+roadmap の「境界の方針」に合わせて、変更される理由が異なる3つの領域をパッケージとして分ける。
 
 - `spots`: 釣り場データ（ユーザーが入力するもの）。spot-registry が担当する
 - `conditions`: 外部条件データ（取得・正規化・キャッシュ）。marine-conditions が担当する
 - `comparison`: 判断支援（比較・採点・表示）。spot-comparison が担当する
 
-アプリの骨格、DB の初期化、共通レイアウト、出典フッターは共通基盤（`core` など）に置く。共通基盤は spot-registry が最初に用意する。
+アプリの起動クラス、共通レイアウト、出典フッター、時刻などの共通部品は `core` に置く。`core` は spot-registry が最初に用意する。
 
 ## ディレクトリのパターン
 
 ### 機能パッケージ
-**置き場所**: `app/<feature>/`
-**目的**: 1つの機能領域に属するモデル、サービス、ルーター、テンプレートを1か所にまとめる
-**例**: `app/conditions/` の中に、外部ソース別のクライアント（Forecast、Marine、気象庁潮位表）、正規化、キャッシュ、公開サービスを置く
+**置き場所**: `src/main/java/com.letsfishing/<feature>/`
+**目的**: 1つの領域に属するドメイン、ユースケース、アダプタ、組み立てを1か所にまとめる
+**例**:
+```
+conditions/
+├── (直下)       公開 API: 入力 port、受け渡し用の record・列挙
+├── domain/      潮回りの算出、潮位表のパースなど
+├── application/ ユースケースの実装と出力 port
+├── adapter/
+│   ├── in/web/
+│   └── out/persistence/, out/external/
+└── config/      Bean の組み立てと設定
+```
 
-### 公開サービスインターフェース
-**置き場所**: 各機能パッケージの service モジュール
-**目的**: 他の領域から呼んでよい唯一の入口。領域の外へは DTO（Pydantic モデルか dataclass）を返し、ORM のエンティティは渡さない
-**例**: `comparison` は `spots` から釣り場の一覧（座標、種別、方位）を受け取り、`conditions` から時間別・日別の条件データを受け取る
+### 公開 API（パッケージの直下）
+**置き場所**: 各機能パッケージの直下
+**目的**: 他の領域から呼んでよい唯一の入口。入力 port（ユースケースの `interface`）と、受け渡しに使う `record`・列挙、公開する例外、入力の上限などの定数だけを直下に置く。他の領域に渡す型は Spring Modulith の名前付きインターフェース（例: `spots::query`）に絞る。サブパッケージは領域の内部とし、他の領域から参照しない。この規約は Spring Modulith の既定の考え方に合わせている
+**例**: `comparison` は自分の出力 port を通して、`spots` の入力 port から釣り場の一覧（座標、種別、方位）を、`conditions` の入力 port から時間別・日別の条件データを受け取る
 
-### 外部クライアント
-**置き場所**: 担当する機能パッケージの中（`app/conditions/` など）
-**目的**: HTTP の取得とパースだけを行う。テストで差し替えられるよう、注入できる形にする
+### アダプタ
+**置き場所**: `adapter/in/<種別>/`（`web` など）、`adapter/out/<種別>/`（`persistence`、`external`、他モジュール名）
+**目的**: 技術との接点をここに閉じ込める。外部 API のクライアントは `RestClient` を注入する形にし、取得と変換だけを行う
 
-### テンプレート
-**置き場所**: 共通レイアウトは共通の場所に、機能固有の画面や htmx の部分テンプレートは各機能の近くに置く
-**目的**: ページ全体と、htmx で差し替える部分 HTML を分ける
+### テンプレートと静的ファイル
+**置き場所**: `src/main/resources/templates/<feature>/`、`src/main/resources/static/js/<feature>/`（共通の部品は `static/js/core/`、スタイルは `static/css/`）。共通レイアウトとフッターは `templates/` 直下の共通の場所に置く
+**目的**: ページ全体と、htmx で差し替える部分 HTML（Thymeleaf のフラグメント）を分ける
+
+### DB マイグレーション
+**置き場所**: `src/main/resources/db/migration/`
+**目的**: Flyway のマイグレーションを1か所で管理する。テーブルは担当する領域だけが読み書きする
 
 ### テスト
-**置き場所**: `tests/` の下を機能パッケージと同じ構成にする。外部データのサンプルはフィクスチャとして置く
+**置き場所**: `src/test/java/` の下を本体と同じパッケージ構成にする。外部データのサンプルは `src/test/resources/<feature>/` にフィクスチャとして置く
 
 ## 命名規則
 
-- **ファイル / モジュール**: snake_case（例: `tide_table.py`）
-- **クラス**: PascalCase（例: `Spot`、`HourlyConditions`）
-- **関数 / 変数**: snake_case。数値には単位を付ける（`_ms`、`_cm`、`_deg`、`_m`）
-- **テンプレート**: snake_case.html。htmx の部分テンプレートは区別できる名前か置き場所にする（例: `partials/`）
-- **列挙型**: 釣り場種別などのドメイン用語は英語の識別子にし、日本語の表示ラベルと対応付ける（例: `breakwater`→堤防、`rocky`→磯、`surf`→サーフ）
+- **パッケージ**: すべて小文字（例: `conditions`）
+- **クラス**: PascalCase。役割を接尾辞で示す
+  - 入力 port: `...UseCase`（例: `FindSpotsUseCase`）。実装は `...Service`
+  - 出力 port: 役割を表す名詞（例: `SpotSource`、`TideTableFetcher`）。実装は `...Adapter`
+  - アダプタ内: `...Controller`、`...JpaEntity`、`...JpaRepository`、`...Client`
+  - ドメイン: 業務の用語そのもの（例: `Spot`、`TidePhase`）。技術的な接尾辞は付けない
+- **受け渡し用のデータ**: `record` にし、名詞で名付ける（例: `HourlyConditions`、`SpotSummary`）
+- **メソッド / 変数**: camelCase。数値には単位を付ける（`Ms`、`Cm`、`Deg`、`M`）
+- **テンプレート**: kebab-case.html。部分テンプレートは `fragments/` などに分けて区別する
+- **マイグレーション**: `V<番号>__<内容>.sql`（例: `V1__create_spot.sql`）
+- **列挙型**: 釣り場種別などのドメイン用語は英語の定数にし、日本語の表示ラベルと対応付ける（例: `BREAKWATER`→堤防、`ROCKY`→磯、`SURF`→サーフ）
 
-## import の並べ方
+## import の扱い
 
-```python
-# 標準ライブラリ → サードパーティ → アプリ内（絶対インポート）
-from datetime import datetime
-from zoneinfo import ZoneInfo
+```java
+// ワイルドカード import は使わない。並び順は Spotless に任せる
+import java.time.ZonedDateTime;
 
-import httpx
-from fastapi import APIRouter
+import org.springframework.stereotype.Service;
 
-from app.spots.service import list_comparison_targets      # 他領域は公開サービスだけを使う
-from app.conditions.models import HourlyConditions          # 他領域の DTO は使ってよい
+import com.letsfishing.spots.FindSpotsUseCase;      // 他領域は公開 API だけを使う（出力アダプタの中で）
+import com.letsfishing.conditions.HourlyConditions; // 他領域の受け渡し用 record は使ってよい
 ```
 
-- アプリ内のインポートは `app.` から始まる絶対インポートにする
-- 他の領域の内部モジュール（ORM エンティティ、クライアント、リポジトリ）はインポートしない
+- 他の領域のサブパッケージ（ドメイン、アダプタ、エンティティ）は import しない
+- 他の領域の型を import してよいのは、自分の `adapter/out/<他モジュール名>/` の中だけ（詳細は `architecture.md`）
 
 ## コード構成の原則
 
-- **依存の向き**: `comparison` → `spots` / `conditions`。逆向きの依存と、`spots` ⇄ `conditions` の相互依存は持たない。`conditions` は座標と観測地点の上書きコードを引数として受け取る
-- **純粋なドメインロジック**: スコアリング、潮回りの算出、固定長のパースは I/O を持たない関数にし、単体テストで検証する
-- **時刻**: 内部では timezone-aware な Asia/Tokyo の datetime で扱う。naive な datetime は使わない
-- **設定**: 採点のしきい値・重み、キャッシュの TTL などは設定ファイルや設定モデルに外出しする
+- **依存の向き**: `comparison` → `spots` / `conditions`。逆向きの依存と、`spots` ⇄ `conditions` の相互依存は持たない。`conditions` は座標と観測地点の上書きコードを引数として受け取る。依存の向きは Spring Modulith のテストで検証する
+- **素の Java の中心**: `domain` と `application` は Spring・JPA・AWS SDK に依存しない。スコアリング、潮回りの算出、固定長のパースは `domain` に置き、単体テストで検証する
+- **時刻**: 内部では Asia/Tokyo のタイムゾーン付きの値（`ZonedDateTime` など）で扱う。タイムゾーンを持たない `LocalDateTime` を境界で受け渡さない。現在時刻は `Clock` を注入して取得し、テストで固定できるようにする
+- **設定**: 採点のしきい値・重み、キャッシュの有効期限などは `@ConfigurationProperties` に外出しする
 
 ---
 _ファイルの一覧ではなくパターンを記す。パターンに沿った新規ファイルを追加しても、このファイルの更新は不要_

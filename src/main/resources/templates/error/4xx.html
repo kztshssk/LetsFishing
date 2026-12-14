@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<!--/*
+  要求の誤り（400 など、404 以外の 4xx）。Spring Boot の既定のエラー処理（BasicErrorController）と、
+  GlobalExceptionHandler（値の型が合わない、UTF-8 として読めない値）が共通レイアウトの中に描く。
+  例外の内容は出さない（steering の error-handling.md「画面への出し方」）。
+*/-->
+<html lang="ja" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{})}">
+<head>
+    <title th:text="|#{core.error.bad-request} - #{core.app.name}|">リクエストの内容を処理できませんでした - LetsFishing</title>
+</head>
+<body>
+<main>
+    <h1 th:text="#{core.error.bad-request}">リクエストの内容を処理できませんでした</h1>
+    <p><a th:href="@{/}" th:text="#{core.error.not-found.home}">トップページへ戻る</a></p>
+</main>
+</body>
+</html>

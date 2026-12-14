@@ -1,23 +1,32 @@
 # アーキテクチャとレイヤー規約
 
-> 各 spec の design に散らばっているレイヤー規約を、プロジェクト共通のルールとしてまとめたもの。新しい機能パッケージやモジュールを追加するときは、ここを正本とする。
-> 機能領域の分け方は `structure.md`、技術選定は `tech.md` を参照。
+> 機能領域（モジュール）どうしの依存と、モジュール内のレイヤーの規約をまとめたもの。新しいモジュールやパッケージを追加するときは、ここを正本とする。
+> 機能領域の分け方と命名は `structure.md`、技術選定は `tech.md`、AWS の構成は `deployment.md` を参照。新規プロジェクトのため、ここに書くのは採用予定の方針。各 spec の design で確定したら同期する。
+> 判断の理由・比較した案・見直す条件は ADR を正本とする（[ADR-0004](../../docs/adr/0004-feature-modules-hexagonal.md)、[ADR-0005](../../docs/adr/0005-three-domains-one-way-dependency.md)、[ADR-0018](../../docs/adr/0018-architecture-docs-as-code-modulith-documenter.md)）。判断を変えるときは、先に ADR を書いてからこのファイルを同期する。
 
 ## アーキテクチャの方式
 
-**機能パッケージ（feature-first）＋ 薄いレイヤー ＋ 純粋なコアと I/O の殻**
+**機能モジュール（feature-first）× ヘキサゴナルアーキテクチャ（ports & adapters）**
 
-- 機能ごとに `app/<feature>/` に分け、その中をレイヤーに分ける
-- ドメインの判断（採点、潮回りの算出、パース、組み立て）は I/O のない純粋関数にする。I/O（DB、HTTP、ファイル）は外側の薄い層に寄せる
-- ヘキサゴナル（ports & adapters）は採用しない。理由は、CRUD が中心で、外部ソースもそれぞれ 1 実装しかなく、抽象を増やす負担が利点を上回るため。抽象インターフェース（`Protocol`）は、テストで差し替える必要がある境界にだけ置く（例: `comparison` の `ConditionsProvider`）
-- テストのしやすさは、ポートではなく次の 3 つで確保する: FastAPI の `dependency_overrides`、起動フックでの注入、respx
+- 機能ごとにトップレベルのパッケージを分け、Spring Modulith のアプリケーションモジュールとして扱う
+- 各モジュールの中をヘキサゴナルで構成する。中心にドメインとユースケースを置き、画面・DB・外部 API・AWS のサービスはすべて外側のアダプタにする
+- **ドメインとユースケース（application）は Spring にも AWS にも依存しない素の Java にする**。Spring はアダプタと組み立て（`config`）の中だけで使う
 
-## パッケージ間の依存ルール
+### この方式を選んだ理由
+
+本プロジェクトは、会社の基幹システム開発の予行練習を兼ねる。本番で想定する次の状況に耐える型を、小さな題材で先に試す。
+
+- **AWS の構成を、性能やコストを見て後から変えたい**: 例えば Lambda で並列数が増え、Parameter Store へのアクセスのレイテンシやコストが想定を超えた場合に、ECS への移行や設定の取得方法の変更を、アダプタと組み立ての差し替えだけで行えるようにする
+- **要件定義や業務設計と並行して設計を始める**: ユースケースの入口（入力 port）と外部への依存（出力 port）を先に決め、アダプタは仮の実装やスタブのまま進められるようにする
+- **外部連携と入口が増える**: 基幹システムでは、外部システムとの連携や、画面以外の入口（バッチ、API、イベント）が増えることを前提にする
+
+ヘキサゴナルで守れるのは「技術や構成の変更がドメインに波及しないこと」まで。業務ルールが変われば、ドメインの変更は避けられない。
+
+## モジュール間の依存ルール
 
 ```
-app.main ──► 各 feature.py（main だけが import する）
-comparison ──► spots（公開モジュールのみ）
-comparison ──► conditions（公開モジュールのみ）
+comparison ──► spots（公開 API のみ）
+comparison ──► conditions（公開 API のみ）
 spots / conditions / comparison ──► core
 ```
 
@@ -28,89 +37,88 @@ spots / conditions / comparison ──► core
 | conditions | ✓ | ✗ | – | ✗ |
 | comparison | ✓ | 公開のみ | 公開のみ | – |
 
-- `core` は機能パッケージを import しない。例外は composition root の `app/main.py` だけ
+- `core` は機能モジュールに依存しない。`core` には全モジュールで共有する素の Java の値（時刻・地理の定数、共通の値オブジェクト）と、共通レイアウトなどの画面の部品を置く
 - `spots` ⇄ `conditions` の相互依存は持たない。両者をつなぐデータ（座標、観測地点コード）は、`comparison` が引数で受け渡す
 - 逆向きの依存（上流 → `comparison`）は追加しない
+- 許可する依存は、各モジュールの `package-info.java` に `@ApplicationModule(allowedDependencies = ...)` で明示する
 
-### 公開モジュール（許可リスト）
+### 他モジュールの呼び出し方
 
-他のパッケージから import してよいのは、次のモジュールだけ。それ以外はすべて非公開として扱う（許可リスト方式）。
+- 他のモジュールから使ってよいのは、**各モジュールのパッケージ直下に置いた入力 port（ユースケースの `interface`）と、受け渡し用の `record`・列挙だけ**。サブパッケージはすべて非公開とする
+- 呼ぶ側は、**自分の出力 port を通して**他モジュールを呼ぶ。例えば `comparison` は `SpotSource` という出力 port を自分の `application` に定義し、`comparison` の出力アダプタが `spots` の入力 port を呼んで実装する
+  - こうしておくと、ドメインとユースケースは他モジュールの型に依存しない。将来モジュールを別のサービス（別の ECS サービスや Lambda）に切り出すときも、出力アダプタを HTTP 呼び出しなどに差し替えるだけで済む
+- JPA のエンティティ、リポジトリ、`RestClient`、AWS SDK のクライアントを、モジュールの外にもアダプタの外にも出さない
 
-| パッケージ | 公開モジュール | 備考 |
+## モジュール内の構成
+
+| 置き場所 | 役割 | 依存してよいもの |
 |---|---|---|
-| `spots` | `models`（DTO・列挙）、`service`（読み取り関数のみ） | 書き込み関数は `spots.router` 専用 |
-| `conditions` | `models`、`service`（型として）、`dependencies` | `app.state.*` には直接触れず、`get_conditions_service` 経由で取得する |
-| `comparison` | なし | 最下流の葉 |
-| 全機能 | `feature` | `app/main.py` だけが import する |
+| モジュール直下 | 公開 API: 入力 port（ユースケースの `interface`）、受け渡し用の `record`・列挙、公開する例外 | `core`、素の Java |
+| `domain` | エンティティ、値オブジェクト、ドメインサービス。パース、算出、採点などの業務ロジック | 公開 API、`core`、素の Java |
+| `application` | ユースケースの実装と、出力 port（`interface`）の定義。ドメインを組み合わせ、出力 port を通して外部と話す | 上記に加え `domain` |
+| `adapter/in/<種別>` | 入力アダプタ。`web`（Spring MVC、Thymeleaf、htmx）。将来は `batch`、`lambda` など | 入力 port、受け渡し用の型、Spring |
+| `adapter/out/<種別>` | 出力アダプタ。`persistence`（JPA）、`external`（`RestClient` による外部 API）、`<他モジュール名>`（他モジュールの入力 port の呼び出し） | 出力 port、`domain`、Spring、JPA、AWS SDK |
+| `config` | 組み立て。ユースケースの実装を Bean として生成し、出力 port の実装を受け取って結び付ける。`@ConfigurationProperties` もここに置く。アダプタ（コントローラー、永続化アダプタ）は自身に Spring のステレオタイプ注釈を付けて Bean にしてよい | すべて |
 
-境界を越えて受け渡すのは DTO（frozen な Pydantic モデルか dataclass）だけにする。ORM エンティティ、httpx クライアント、`Session` を返り値として外に出さない。
-
-## レイヤーの役割（機能パッケージ内）
-
-各機能は、必要なレイヤーだけを持つ。依存は表の上から下へ向かい、**各モジュールは自分より上の層だけを import する**。
-
-| # | 層 | 役割 | 純粋? | 例 |
-|---|---|---|---|---|
-| 1 | `models` | 公開 DTO・列挙・ラベル表・公開例外 | ✓ | `SpotDTO`、`MarineConditions` |
-| 2 | `settings` / `config` | 設定モデルと読み込み | 読み込み関数だけ I/O | `ConditionsSettings`、`ComparisonConfig` |
-| 3 | `parsing/*` / `domain/*` / 判断ロジック | パース、算出、採点 | ✓ | `jma_tide`、`tide_phase`、`scoring` |
-| 4 | `orm` | テーブル定義（非公開） | – | `SpotRecord`、キャッシュテーブル |
-| 5 | `schemas` | フォーム入力の検証（非公開） | ✓ | `SpotInput` |
-| 6 | `clients` / `cache` / `stations` / `fetcher` | 外部 I/O のアダプタ。注入できる形にする | ✗ | `OpenMeteoClient`、`ConditionsCache` |
-| 7 | `assembler` / `grid_builder` | 取得結果 → DTO・表示モデルの組み立て | ✓ | `ConditionsAssembler` |
-| 8 | `service` | 公開入口。検証、I/O の調停、キャッシュ方針 | ✗ | `ConditionsService`、`spots.service` |
-| 9 | `dependencies` | FastAPI 依存（`app.state` から取り出す） | – | `get_conditions_service` |
-| 10 | `router` | HTTP・HTML・htmx。他機能の公開サービスを呼ぶのはここだけ | ✗ | `/spots`、`/compare` |
-| 11 | `feature` | `FeatureModule` の定義、起動・終了フック、ORM の登録 | – | `SPOTS_FEATURE` |
-
-- **純粋層（1, 3, 5, 7）** は DB・HTTP・ファイル・現在時刻に触れない。時刻は引数で受け取る。import してよいのは標準ライブラリ、Pydantic、上位の純粋層、`app.core.time` / `app.core.geo` の定数と関数だけ
-- **層 6** は HTTP・DB の取得と保存だけを行い、判断ロジックを持たない
-- **service** は `Session` を直接使ってよい（リポジトリ層は設けない）。ただし ORM エンティティは service の外に出さない
-- **router** はビジネス判断を持たない。入力を受け取り、service・純粋ロジックを呼び、テンプレートに渡す
-- **feature** は最も外側に置く。組み立て（クライアント生成、`app.state` への登録）はここの起動フックで行う
+- **`domain` と `application` は素の Java にする**:
+  - Spring（`org.springframework..`）、JPA（`jakarta.persistence..`）、HTTP クライアント、AWS SDK に依存しない
+  - 例外として、ログの SLF4J、JSpecify の `@Nullable`、トランザクション境界の `jakarta.transaction.Transactional`（Spring が解釈する）は使ってよい
+  - ユースケースの実装に `@Service` などを付けず、`config` で `@Bean` として生成する
+- **ドメインモデルと JPA のエンティティは分ける**: 永続化アダプタの中で両者を変換する。JPA の都合（遅延ロード、引数なしのコンストラクタなど）をドメインに持ち込まない
+- **設定値の取得もアダプタと組み立ての責務にする**: ユースケースが必要な設定は、`config` で `record` にして渡す。取得元（環境変数、Parameter Store、AppConfig）とキャッシュの仕方は、`config` と Spring の設定だけで変えられるようにする
+- **現在時刻**: `java.time.Clock` をユースケースに渡す。ドメインは時刻を引数で受け取る
+- **入力アダプタはビジネス判断を持たない**: 入力を受け取って入力 port を呼び、結果を画面用の形にして返すだけにする。`spring.jpa.open-in-view` は無効にする
 
 ### 例: 正しい依存と違反
 
-```python
-# app/comparison/router.py — OK: router が上流の公開サービスを呼ぶ
-from app.spots.service import list_comparison_targets
-from app.conditions.dependencies import get_conditions_service
+```java
+// comparison/application/SpotSource.java — OK: 出力 port を自分で定義する
+public interface SpotSource { List<SpotSummary> findComparisonTargets(); }
 
-# app/comparison/scoring.py — NG: 純粋層が上流サービスや I/O に触れる
-from app.conditions.service import ConditionsService   # 違反（層 3 → 他機能の service）
+// comparison/adapter/out/spots/SpotSourceAdapter.java — OK: 出力アダプタが spots の入力 port を呼ぶ
+import com.letsfishing.spots.FindSpotsUseCase;
 
-# app/conditions/domain/tide_phase.py — NG: 純粋層が下位の I/O 層を import する
-from app.conditions.cache import ConditionsCache        # 違反（層 3 → 層 6）
+// comparison/application/CompareSpotsService.java — NG: ユースケースが他モジュールを直接呼ぶ
+import com.letsfishing.spots.FindSpotsUseCase;               // 違反（出力 port を通す）
 
-# app/spots/service.py — NG: service が router を import する
-from app.spots.router import router                     # 違反（層 8 → 層 10）
+// conditions/domain/TidePhaseCalculator.java — NG: ドメインが Spring やアダプタに依存する
+import org.springframework.stereotype.Component;               // 違反（domain は素の Java）
+import com.letsfishing.conditions.adapter.out.persistence.TideCacheRepository; // 違反
 ```
 
 ## 組み立てとライフサイクル
 
-- 機能を組み込む手順: `app/<feature>/feature.py` に `<NAME>_FEATURE = FeatureModule(...)` を定義し、`app/main.py` に「import 1 行」と「`DEFAULT_FEATURES` への追加 1 要素」を足すだけにする
-- `DEFAULT_FEATURES` は依存の順（spots → conditions → comparison）に並べる。起動フックはこの順で、終了フックは逆順で実行される
-- `feature.py` が自機能の `orm` を import することで、テーブルが `Base.metadata` に登録される。`init_db` が 1 回の `create_all` で全テーブルを作る
-- 長寿命のオブジェクト（httpx クライアント、サービス）は、起動フックで生成して `app.state` に置き、`dependencies` 経由で取り出す。モジュールの大域変数にエンジンやクライアントを置かない
+- 機能を組み込むときは、新しいトップレベルのパッケージに `package-info.java`（`@ApplicationModule`）と `config` を置くだけにする。起動クラスや他モジュールは変更しない
+- 長寿命のオブジェクト（`RestClient`、AWS SDK のクライアント、`Clock`、設定）は Spring の Bean として生成し、コンストラクタで注入する。`static` なフィールドに状態やクライアントを持たない
+- 実行環境（ECS、Lambda など）を変えるときは、入力アダプタと `config` を追加・差し替えする。`domain` と `application` は変更しない
+- スキーマは Flyway のマイグレーションで作る。テーブルは担当するモジュールの永続化アダプタだけが読み書きし、他モジュールのテーブルを直接参照しない（外部キーも張らない）
+
+## テストの方針（構成に対応するもの）
+
+- `domain` と `application` は、Spring を起動せずに単体テストする。出力 port は手書きのフェイクかモックで差し替える
+- アダプタは、それぞれの技術と組み合わせて検証する。永続化アダプタは Testcontainers の PostgreSQL、外部 API のアダプタは WireMock か `MockRestServiceServer`、入力アダプタは `@WebMvcTest`
+- 要件が固まる前は、出力アダプタをフェイクにしてユースケースだけを先に作ってよい
 
 ## 規約の検査
 
 | 規約 | 検査方法 |
 |---|---|
-| パッケージ間の依存（上の表） | 各 spec の境界テスト（構文木で import を静的に検査）。`tests/<feature>/` に置く |
-| 公開モジュールの許可リスト | 同上（`comparison` は許可リスト方式で検査する） |
-| パッケージ内のレイヤー順序 | **レビューで確認する**（違反はエラー扱い）。自動検査は現時点ではない |
-| 純粋層が I/O を持たないこと | 単体テストをモック・ネットワーク・DB なしで実行できることで担保する |
+| モジュール間の依存（上の表）と公開 API 以外への依存 | Spring Modulith の `ApplicationModules.of(...).verify()` を実行するテスト |
+| ヘキサゴナルの依存の向き（中心 → 外側への依存の禁止） | jMolecules の注釈（`@PrimaryPort`、`@SecondaryPort`、`@PrimaryAdapter`、`@SecondaryAdapter` など）と、ArchUnit の `JMoleculesArchitectureRules.ensureHexagonal()` |
+| `domain` と `application` が素の Java であること | ArchUnit で、Spring・JPA・HTTP クライアント・AWS SDK への依存を禁止する（上の例外を除く） |
+| 他モジュールを出力 port 経由で呼ぶこと | ArchUnit で、他モジュールの型への依存を `adapter/out/<他モジュール名>` にだけ許可する |
 
-- 新しい機能パッケージを追加するときは、そのパッケージ用の境界テスト（禁止モジュールを import すると失敗するもの）を必ず加える
-- パッケージ内の順序も自動で検査したくなった場合は、import-linter の `layers` 契約を `pyproject.toml` に追加する（未導入）
+- 新しいモジュールを追加するときは、`allowedDependencies` を必ず明示し（未宣言は `ModularityTest` で失敗する）、上の検査が通ることを確認する。他モジュールへの依存は名前付きインターフェース（例: `spots::query`）で宣言する
+- 他モジュールの型を参照してよいのは `adapter/out/<他モジュール名>` だけで、`config` からも参照しない（組み立ては出力 port の型で行う）
+- 検査のテストは `core` の spec（spot-registry）で最初に用意し、以降のモジュールはそれに乗る
+- モジュール構成の図は手書きせず、Spring Modulith の `Documenter` で `docs/architecture/generated/` に生成する（`./gradlew architectureDocs`）。モジュールや依存を変えたら、生成し直して同じ変更でコミットする
 
 ## 見直すタイミング
 
-次の場合は、ポート（`Protocol`）の追加やヘキサゴナルへの移行を再検討し、このファイルを更新する:
-- 同じ種類の外部ソース（予報、潮位）が 2 実装以上になった
-- 永続化先を SQLite 以外に差し替える必要が出た
-- HTTP 以外の入口（CLI、バッチ、JSON API）が加わった
+次の場合は、このファイルを更新する:
+- 実行環境を変える（Lambda の採用、モジュールの別サービスへの切り出し）
+- モジュール間の同期呼び出しが増え、依存の向きを保てなくなった（Spring Modulith のイベントによる連携を検討する）
+- CRUD だけのユースケースで、ドメインモデルと JPA エンティティの変換の負担が目立つようになった（その部分だけ簡略化を検討する）
 
 ---
-_created_at: 2026-12-09 — 各 spec design の Dependency Direction / Allowed Dependencies を統合して作成_
+_created_at: 2026-12-12 — 基幹システムの予行練習という目的と、AWS の構成変更への備えを理由に、ヘキサゴナルを採用して作り直した_

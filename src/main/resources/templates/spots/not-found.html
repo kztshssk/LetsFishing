@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<!--/* 釣り場が見つからない（要件 5.4）。対象がないときと識別子が読めないときに SpotWebExceptionHandler が 404 で返す。 */-->
+<html lang="ja" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{})}">
+<head>
+    <title th:text="|#{spots.not-found.title} - #{core.app.name}|">釣り場が見つかりません - LetsFishing</title>
+</head>
+<body>
+<main>
+    <h1 th:text="#{spots.not-found.title}">釣り場が見つかりません</h1>
+    <p th:text="#{spots.not-found.description}">削除されたか、URL が誤っている可能性があります。</p>
+    <p><a th:href="@{/spots}" th:text="#{spots.not-found.back}">釣り場の一覧へ戻る</a></p>
+</main>
+</body>
+</html>

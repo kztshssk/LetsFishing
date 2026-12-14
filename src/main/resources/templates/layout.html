@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<!--/*
+  すべての画面の骨格。ヘッダー（アプリ名とナビゲーション）とフッター（3つの出典）を持つ（要件 8.1、8.2、8.10）。
+
+  使い方（各画面のテンプレートの <html> に書く）:
+    <html lang="ja" xmlns:th="http://www.thymeleaf.org"
+          th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{::scripts})}">
+  - title:   画面の <title> 要素
+  - content: 画面の <main> 要素。そのまま本文として差し込む
+  - scripts: 画面ごとのスクリプト。<th:block th:ref="scripts"> の中に書くと </body> の直前に差し込む。
+             スクリプトのない画面は、第3引数に空のフラグメント ~{} を渡す
+  ナビゲーションの項目は、各モジュールが NavigationItem の Bean として登録する（NavigationRegistry）。
+  <head> では htmx の直後に htmx-setup.js（応答の扱いと通信の失敗の表示）を読み込む。
+*/-->
+<html lang="ja" xmlns:th="http://www.thymeleaf.org" th:fragment="layout(title, content, scripts)">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:replace="${title}">LetsFishing</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <script th:src="@{/webjars/htmx.org/dist/htmx.min.js}"></script>
+    <script th:src="@{/js/core/htmx-setup.js}"></script>
+</head>
+<body>
+<header class="site-header">
+    <a class="site-name" th:href="@{/}" th:text="#{core.app.name}">LetsFishing</a>
+    <nav class="site-nav" th:aria-label="#{core.nav.aria-label}">
+        <ul>
+            <li th:each="item : ${@navigationRegistry.items()}"><a th:href="@{${item.path}}" th:text="${item.label}">釣り場</a></li>
+        </ul>
+    </nav>
+</header>
+<main th:replace="${content}"></main>
+<footer class="site-footer" th:aria-label="#{core.footer.aria-label}">
+    <ul class="attributions">
+        <li><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></li>
+        <li><a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）</li>
+        <li>出典：気象庁ホームページ（潮位表）を加工して作成</li>
+    </ul>
+</footer>
+<!--/* 通信の失敗のときに htmx-setup.js が差し替え先へ複製する、エラーの部分 HTML の雛形 */-->
+<template id="core-send-error" th:with="errorMessage=#{core.error.send-failed}, requestId=${null}"><div th:replace="~{fragments/error-panel :: error-panel}"></div></template>
+<th:block th:replace="${scripts}"></th:block>
+</body>
+</html>

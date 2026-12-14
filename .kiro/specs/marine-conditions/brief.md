@@ -13,7 +13,7 @@
 - 日別の値: 満潮・干潮の時刻と潮位、日の出・日の入り、潮回り（大潮/中潮/小潮/長潮/若潮）
 
 ## Approach
-FastAPI のサービス層と SQLite キャッシュで実装する。
+サーバー側で取得し、キャッシュする（技術スタックは未定。roadmap の Approach Decision で決める）。
 
 - **天気・風**: Open-Meteo Forecast API
   - `wind_speed_unit=ms`、`timezone=Asia/Tokyo` を指定する

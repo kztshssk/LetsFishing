@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<!--/*
+  釣り場の新規・編集の共通フォーム（要件 1.4、1.5、2.1〜2.9、3.2、5.1）。SpotFormController が返す。
+  変数:
+  - spotForm: SpotForm。新規は比較対象が有効、編集は現在の値、検証エラーの再表示は入力した値（型の不一致の値を含む）
+  - spotId:   編集のときだけ。送信先（POST /spots/{id}）と削除の操作に使う。なければ新規（POST /spots）
+  - spotName: 編集のときだけ。削除の確認ダイアログに出す保存済みの名前。ないとき（保存先の障害の再表示）は削除の操作を出さない
+  - saveFailed: 保存先の障害で保存できなかったときだけ true。フォームの先頭に「保存できませんでした」を出す（要件 1.8）
+  - spotTypes: 種別の選択肢（SpotType の3つ。要件 1.4）
+  画面の作り:
+  - 各項目は th:field で値とエラーの拒否値を戻す。エラーは項目の直後に出す
+  - 緯度・経度のエラーは地図の直後（#location-errors）に1か所にまとめる。同じ文言は1回だけ出す（要件 2.3、2.4）
+  - 地図（#spot-form-map）の操作と矢印の描画は spots/spot-form-map.js が、緯度・経度・方位の入力欄を読み書きして行う
+    （要件 1.1、1.2、2.9、3.3〜3.5、5.1）。入力欄と操作の要素は、地図の要素の data-* 属性に id で渡す
+  - 「地図で方位を指定」のボタンと案内は、スクリプトが動くまで hidden にしておく（スクリプトがないと使えない操作を出さない）
+  - Leaflet と地図のスクリプトは、この画面の scripts だけで読み込む
+  - 編集では削除の操作（spots/fragments/delete-button）を置く（要件 6.1）
+*/-->
+<html lang="ja" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{::scripts})}">
+<head>
+    <title th:with="heading=${spotId == null} ? #{spots.form.new.title} : #{spots.form.edit.title}"
+           th:text="|${heading} - #{core.app.name}|">釣り場の新規登録 - LetsFishing</title>
+</head>
+<body>
+<main id="spot-form-page">
+    <h1 th:text="${spotId == null} ? #{spots.form.new.title} : #{spots.form.edit.title}">釣り場の新規登録</h1>
+    <form id="spot-form" class="spot-form" method="post" th:object="${spotForm}"
+          th:action="${spotId == null} ? @{/spots} : @{/spots/{id}(id=${spotId})}" novalidate>
+        <p th:if="${saveFailed}" class="form-errors-summary" role="alert" th:text="#{spots.save.failed}">保存できませんでした。</p>
+        <p th:if="${#fields.hasErrors('*')}" class="form-errors-summary" role="alert" th:text="#{spots.form.errors.summary}">入力に誤りがあります。</p>
+
+        <div class="form-field">
+            <label for="name" th:text="#{spots.form.name}">名前</label>
+            <input type="text" th:field="*{name}" required th:errorclass="field-invalid">
+            <p th:each="err : ${#fields.errors('name')}" class="field-error" th:text="${err}">名前を入力してください</p>
+        </div>
+
+        <fieldset class="form-field location">
+            <legend th:text="#{spots.form.location}">位置</legend>
+            <p class="field-help" th:text="#{spots.form.location.help}">地図をクリックして位置を指定します。</p>
+            <div id="spot-form-map" class="map"
+                 data-latitude-input="latitude" data-longitude-input="longitude" data-bearing-input="seawardBearingDeg"
+                 data-pick-button="bearing-pick" data-pick-guidance="bearing-pick-guidance" data-picking-hint="bearing-picking-hint"
+                 th:aria-label="#{spots.form.map.aria-label}"></div>
+            <div class="map-tools">
+                <button type="button" id="bearing-pick" aria-pressed="false" hidden th:text="#{spots.form.bearing.pick}">地図で方位を指定</button>
+                <p id="bearing-pick-guidance" class="map-guidance" role="status" hidden
+                   th:text="#{spots.form.bearing.pick.needs-position}">先に地図で位置を指定してください</p>
+                <p id="bearing-picking-hint" class="map-guidance" role="status" hidden
+                   th:text="#{spots.form.bearing.pick.hint}">地図上の海側の地点をクリックしてください。もう一度ボタンを押すと取り消します。</p>
+            </div>
+            <div id="location-errors" th:if="${#fields.hasErrors('latitude') or #fields.hasErrors('longitude')}" role="alert">
+                <p th:each="err : ${#fields.errors('latitude')}" class="field-error" th:text="${err}">地図で位置を指定してください</p>
+                <p th:each="err : ${#fields.errors('longitude')}" th:unless="${#lists.contains(#fields.errors('latitude'), err)}"
+                   class="field-error" th:text="${err}">地図で位置を指定してください</p>
+            </div>
+            <label for="latitude" th:text="#{spots.form.latitude}">緯度</label>
+            <input type="text" inputmode="decimal" th:field="*{latitude}" th:errorclass="field-invalid">
+            <label for="longitude" th:text="#{spots.form.longitude}">経度</label>
+            <input type="text" inputmode="decimal" th:field="*{longitude}" th:errorclass="field-invalid">
+        </fieldset>
+
+        <div class="form-field">
+            <label for="type" th:text="#{spots.form.type}">種別</label>
+            <select th:field="*{type}" th:errorclass="field-invalid">
+                <option th:each="t : ${spotTypes}" th:value="${t}" th:text="${t.label()}">堤防</option>
+            </select>
+            <p th:each="err : ${#fields.errors('type')}" class="field-error" th:text="${err}">種別を選んでください</p>
+        </div>
+
+        <div class="form-field">
+            <label for="seawardBearingDeg" th:text="#{spots.form.bearing}">海側の方位（°）</label>
+            <input type="text" inputmode="numeric" th:field="*{seawardBearingDeg}" aria-describedby="seawardBearingDeg-help"
+                   th:errorclass="field-invalid">
+            <p id="seawardBearingDeg-help" class="field-help" th:text="#{spots.form.bearing.help}">岸から海へ向かう方向です。北を0°とし、時計回りに数えます（例: 南に開けた海岸は180°）</p>
+            <p th:each="err : ${#fields.errors('seawardBearingDeg')}" class="field-error" th:text="${err}">海側の方位は0〜359の整数で入力してください</p>
+        </div>
+
+        <div class="form-field">
+            <label for="memo" th:text="#{spots.form.memo}">メモ</label>
+            <textarea th:field="*{memo}" rows="5" th:errorclass="field-invalid"></textarea>
+            <p th:each="err : ${#fields.errors('memo')}" class="field-error" th:text="${err}">メモは1000文字以内で入力してください</p>
+        </div>
+
+        <div class="form-field">
+            <label><input type="checkbox" th:field="*{comparisonTarget}"> <span th:text="#{spots.form.comparison-target}">比較対象にする</span></label>
+        </div>
+
+        <div class="form-field">
+            <label for="tideStationCode" th:text="#{spots.form.tide-station-code}">潮位観測地点コード（上書き）</label>
+            <input type="text" th:field="*{tideStationCode}" aria-describedby="tideStationCode-help" th:errorclass="field-invalid">
+            <p id="tideStationCode-help" class="field-help" th:text="#{spots.form.tide-station-code.help}">英数字2文字。空欄なら上書きしません。</p>
+            <p th:each="err : ${#fields.errors('tideStationCode')}" class="field-error" th:text="${err}">観測地点コードは英数字2文字で入力してください</p>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" th:text="#{spots.form.save}">保存する</button>
+            <a th:href="@{/spots}" th:text="#{spots.form.cancel}">一覧へ戻る</a>
+        </div>
+    </form>
+    <p th:if="${spotId != null and spotName != null}" class="form-delete">
+        <button th:replace="~{spots/fragments/delete-button :: delete-button(spotId=${spotId}, spotName=${spotName})}"></button>
+    </p>
+</main>
+<th:block th:ref="scripts">
+    <link rel="stylesheet" th:href="@{/webjars/leaflet/dist/leaflet.css}">
+    <script th:src="@{/webjars/leaflet/dist/leaflet.js}"></script>
+    <script type="module">
+        import { initSpotFormMap } from "/js/spots/spot-form-map.js";
+
+        initSpotFormMap(document.getElementById("spot-form-map"));
+    </script>
+</th:block>
+</body>
+</html>

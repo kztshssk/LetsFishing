@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<!--/*
+  釣り場の一覧と地図（要件 4.1、4.4、4.5、6.1〜6.3）。
+  - 地図の要素の data-spots に、マーカーの情報（SpotMapMarker の JSON）を入れる。th:data-spots で HTML のエスケープを効かせる
+  - 比較対象の欄は spots/fragments/comparison-toggle の部品で、切り替えの応答（部分 HTML）がその欄だけを置き換える（要件 4.5）
+  - 各行に削除の操作（spots/fragments/delete-button）を置く。確認ダイアログで同意したときだけ送る（要件 6.1〜6.3）
+  - 地図（要件 4.2〜4.4、8.3、8.4）: Leaflet と一覧の地図（spots/spot-list-map.js。中で core/base-map.js を使う）は、
+    この画面の scripts だけで読み込む。マーカーとポップアップは data-spots の JSON から作る。
+*/-->
+<html lang="ja" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{::scripts})}">
+<head>
+    <title th:text="|#{spots.list.title} - #{core.app.name}|">釣り場の一覧 - LetsFishing</title>
+</head>
+<body>
+<main id="spot-list">
+    <h1 th:text="#{spots.list.title}">釣り場の一覧</h1>
+    <p th:if="${noticeKey}" class="notice" role="status" th:text="#{${noticeKey}}">削除しました</p>
+    <p><a th:href="@{/spots/new}" th:text="#{spots.list.new}">新規登録</a></p>
+    <div id="spot-list-map" class="map" th:data-spots="${spotsJson}" th:aria-label="#{spots.list.map.aria-label}"></div>
+    <p th:if="${#lists.isEmpty(spots)}" class="empty">
+        <span th:text="#{spots.list.empty}">釣り場がまだ登録されていません</span>
+        <a th:href="@{/spots/new}" th:text="#{spots.list.new}">新規登録</a>
+    </p>
+    <table th:unless="${#lists.isEmpty(spots)}" class="spots">
+        <thead>
+        <tr>
+            <th scope="col" th:text="#{spots.list.column.name}">名前</th>
+            <th scope="col" th:text="#{spots.list.column.type}">種別</th>
+            <th scope="col" th:text="#{spots.list.column.bearing}">海側の方位</th>
+            <th scope="col" th:text="#{spots.list.column.comparison-target}">比較対象</th>
+            <th scope="col" th:text="#{spots.list.column.tide-station-code}">観測地点コード</th>
+            <th scope="col" th:text="#{spots.list.column.actions}">操作</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="spot : ${spots}">
+            <td><a th:href="@{/spots/{id}/edit(id=${spot.id().value()})}" th:text="${spot.name()}">釣り場の名前</a></td>
+            <td th:text="${spot.type().label()}">堤防</td>
+            <td th:text="#{spots.list.bearing(${spot.seawardBearingDeg()})}">180°</td>
+            <td><div th:replace="~{spots/fragments/comparison-toggle :: toggle}"></div></td>
+            <td class="tide-station-code" th:text="${spot.tideStationCode()}"></td>
+            <td><button th:replace="~{spots/fragments/delete-button :: delete-button(spotId=${spot.id().value()}, spotName=${spot.name()})}"></button></td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+<th:block th:ref="scripts">
+    <link rel="stylesheet" th:href="@{/webjars/leaflet/dist/leaflet.css}">
+    <script th:src="@{/webjars/leaflet/dist/leaflet.js}"></script>
+    <script type="module">
+        import { initSpotListMap } from "/js/spots/spot-list-map.js";
+
+        initSpotListMap(document.getElementById("spot-list-map"));
+    </script>
+</th:block>
+</body>
+</html>

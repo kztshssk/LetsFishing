@@ -1,0 +1,10 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.letsfishing.spots`
+|Spring components
+|_Primary ports_
+
+* `c.l.s.FindSpotsUseCase`
+* `c.l.s.ManageSpotsUseCase`
+|===

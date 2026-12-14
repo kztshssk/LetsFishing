@@ -1,0 +1,22 @@
+<!--/*
+  一覧の各行の比較対象の欄（要件 4.5）。一覧（spots/list.html）の各行と、切り替えの応答（PUT /spots/{id}/comparison-target）の両方がこの部品を使う。
+  変数:
+  - spot:   SpotView。あれば現在の状態と切り替えの操作を出す
+  - spotId: spot がないとき（対象が見つからないとき）の識別子の文字列。差し替えた後も同じ欄の id を保つために使う。なくてもよい
+  動き:
+  - 欄（div）自身が htmx の要求を出し、応答で自分自身を置き換える（hx-target="this"、hx-swap="outerHTML"）。チェックボックスの change が欄まで伝わって送られる
+  - 送る値は hx-vals の反転した値だけ。チェックボックスには name を付けない（値が二重に送られないように）
+  - 対象がないときは 404 で「見つかりません」と一覧を読み直すリンクを出す（SpotWebExceptionHandler）。htmx-setup.js の設定で 404 も差し替える
+*/-->
+<div th:fragment="toggle" class="comparison-toggle"
+     th:id="|comparison-target-${spot != null ? spot.id().value() : spotId}|"
+     th:hx-put="${spot != null} ? @{/spots/{id}/comparison-target(id=${spot.id().value()})} : null"
+     th:hx-vals="${spot != null} ? |{&quot;comparisonTarget&quot;: &quot;${!spot.comparisonTarget()}&quot;}| : null"
+     th:hx-trigger="${spot != null} ? 'change' : null"
+     th:hx-target="${spot != null} ? 'this' : null"
+     th:hx-swap="${spot != null} ? 'outerHTML' : null"><label th:if="${spot != null}"><input type="checkbox"
+        th:checked="${spot.comparisonTarget()}"
+        th:aria-label="#{spots.comparison-target.toggle.aria-label(${spot.name()})}"> <span
+        th:text="${spot.comparisonTarget()} ? #{spots.list.comparison-target.yes} : #{spots.list.comparison-target.no}">はい</span></label><th:block
+        th:if="${spot == null}"><span class="comparison-toggle-not-found" role="alert" th:text="#{spots.comparison-target.not-found}">釣り場が見つかりません</span>
+    <a th:href="@{/spots}" th:text="#{spots.comparison-target.reload}">一覧を読み直す</a></th:block></div>

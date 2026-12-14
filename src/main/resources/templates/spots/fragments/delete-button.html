@@ -1,0 +1,13 @@
+<!--/*
+  釣り場の削除の操作（要件 6.1〜6.3）。一覧の各行と編集画面で使う。
+  使い方: <button th:replace="~{spots/fragments/delete-button :: delete-button(spotId=${...}, spotName=${...})}"></button>
+  - spotId:   識別子（SpotId の値）
+  - spotName: 確認ダイアログに出す名前
+  - hx-confirm でブラウザの確認ダイアログを出し、同意したときだけ DELETE を送る。取り消したら何も送らない
+  - 応答の HX-Redirect で一覧へ移るので、差し替えはしない（hx-swap="none"）
+*/-->
+<button th:fragment="delete-button(spotId, spotName)" type="button" class="spot-delete"
+        th:hx-delete="@{/spots/{id}(id=${spotId})}"
+        th:hx-confirm="#{spots.delete.confirm(${spotName})}"
+        hx-swap="none"
+        th:text="#{spots.delete}">削除</button>

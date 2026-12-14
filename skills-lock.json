@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "aws-architecture-diagram": {
+      "commit": "2d508ef48c2faeaf8bbadfb1a6d21228ca4285da",
+      "computedHash": "2b33ebe138b25971fefcb9e69edf791486fc9d0419fc417ec781dfc8892aa63d",
+      "skillPath": "plugins/deploy-on-aws/skills/aws-architecture-diagram/SKILL.md",
+      "source": "awslabs/agent-plugins",
+      "sourceType": "github"
+    },
+    "grill-me": {
+      "commit": "26fa27ad68141638ee4bc87a99b37dbca79a13da",
+      "computedHash": "ab1acb9fbd9eaee03da254abb8a8de228d1e7a07475fe959da4a5eefa34ea4b9",
+      "skillPath": "skills/productivity/grill-me/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -1,0 +1,7 @@
+* text=auto eol=lf
+
+# Gradle Wrapper のスクリプトは改行コードを固定する
+gradlew text eol=lf
+*.bat text eol=crlf
+
+*.jar binary

@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<!--/* 存在しない画面。Spring Boot の既定のエラー処理（BasicErrorController）が共通レイアウトの中に描く（要件 8.9）。 */-->
+<html lang="ja" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: layout(~{::title}, ~{::main}, ~{})}">
+<head>
+    <title th:text="|#{core.error.not-found} - #{core.app.name}|">ページが見つかりません - LetsFishing</title>
+</head>
+<body>
+<main>
+    <h1 th:text="#{core.error.not-found}">ページが見つかりません</h1>
+    <p><a th:href="@{/}" th:text="#{core.error.not-found.home}">トップページへ戻る</a></p>
+</main>
+</body>
+</html>
