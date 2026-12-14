@@ -161,7 +161,7 @@
   - _Requirements: 4.2, 4.3, 4.4_
 
 - [ ] 7. E2E テストによる検証
-- [ ] 7.1 E2E テストの土台を作る
+- [x] 7.1 E2E テストの土台を作る
   - 別のソースセットと `e2eTest` タスクを作り、Playwright for Java とブラウザ（Chromium）の取得の手順を用意する
   - アプリをランダムポートと Testcontainers の PostgreSQL で起動し、OSM のタイルの要求を差し止めて空の画像を返す
   - 一覧画面を開き、地図と OSM の出典とフッターの3つの出典が出ることを確かめる最初のテストが、ネットワークに出ずに `./gradlew e2eTest` で通る
@@ -202,3 +202,4 @@
 - 6.1: 地図の共通部品は core/base-map.js（createBaseMap、showJapan、JAPAN_BOUNDS、data-map-ready）。Leaflet は画面の scripts フラグメントで classic script として読み、自前の JS は ES モジュールで import する。bootRun で日本全体の地図・タイル・OSM の出典の表示をブラウザで確認済み。bootRun をサブエージェントに任せると止まりやすいので、親が時間を区切って行う
 - 6.2: フォームの地図は spots/spot-form-map.js の initSpotFormMap。状態は地図の要素の data-has-marker / data-arrow-deg / data-picking と、案内の hidden 属性で E2E から読める。方位指定のボタンは JS が動くまで hidden。ブラウザでクリック・ドラッグ・矢印・方位の指定・422 の再表示を確認済み
 - 6.3: 一覧の地図は spots/spot-list-map.js の initSpotListMap。マーカーの数は data-marker-count、マーカーの title/alt は名前。ブラウザで全体表示・ポップアップ・script を含む名前のエスケープを確認済み
+- 7.1: E2E は E2ETestBase を継承する（RANDOM_PORT + Testcontainers、クラスごとのブラウザ、テストごとのコンテキスト、localhost 以外の要求は OSM タイルだけスタブで返し他は中止して記録、テストの前に spot を空にする）。Playwright 1.65.2。初回の playwrightInstall は約 745MB・6 分（CI ではキャッシュする）。e2e のソースのコンパイルは check に含めた

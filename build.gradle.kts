@@ -18,6 +18,15 @@ repositories {
     mavenCentral()
 }
 
+// ---- E2E テスト（ADR-0017）----
+// 別のソースセット（src/e2eTest/java）。test の依存と出力（TestcontainersConfiguration など）を引き継ぐ
+val e2eTest: SourceSet = sourceSets.create("e2eTest") {
+    compileClasspath += sourceSets.main.get().output + sourceSets.test.get().output
+    runtimeClasspath += sourceSets.main.get().output + sourceSets.test.get().output
+}
+configurations[e2eTest.implementationConfigurationName].extendsFrom(configurations.testImplementation.get())
+configurations[e2eTest.runtimeOnlyConfigurationName].extendsFrom(configurations.testRuntimeOnly.get())
+
 // PlantUML はアプリにもテストにも入れず、図の変換だけに使う
 val plantuml: Configuration = configurations.create("plantuml")
 
@@ -65,6 +74,9 @@ dependencies {
     testImplementation("com.tngtech.archunit:archunit-junit5:1.4.2")
     testImplementation("org.jmolecules.integrations:jmolecules-archunit")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+
+    // E2E テスト（ADR-0017）
+    "e2eTestImplementation"("com.microsoft.playwright:playwright:1.65.2")
 
     // アーキテクチャの図（PlantUML を SVG に変換する。ADR-0018）
     plantuml("net.sourceforge.plantuml:plantuml:1.2026.9")
@@ -152,3 +164,28 @@ tasks.register<JavaExec>("architectureDocs") {
         },
     )
 }
+
+// ---- E2E テスト（ADR-0017）----
+// ./gradlew e2eTest で実行する。check と build には含めない。前提は Docker（Testcontainers）と Playwright の Chromium
+val playwrightInstall = tasks.register<JavaExec>("playwrightInstall") {
+    description = "Playwright の CLI で、E2E テストに使うブラウザ（Chromium）を取得する。取得済みなら何もしない。"
+    group = "verification"
+    classpath = e2eTest.runtimeClasspath
+    mainClass = "com.microsoft.playwright.CLI"
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    args("install", "chromium")
+}
+
+tasks.register<Test>("e2eTest") {
+    description = "Playwright for Java の E2E テストを、ヘッドレスの Chromium で実行する。"
+    group = "verification"
+    testClassesDirs = e2eTest.output.classesDirs
+    classpath = e2eTest.runtimeClasspath
+    dependsOn(playwrightInstall)
+    shouldRunAfter(tasks.test)
+    // ブラウザの取得は playwrightInstall だけで行い、テストの中では取得しない
+    environment("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1")
+}
+
+// E2E テストは build で実行しないが、ソースのコンパイルの誤りは build の時点で見つける
+tasks.check { dependsOn(e2eTest.classesTaskName) }
