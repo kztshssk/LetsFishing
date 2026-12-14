@@ -15,6 +15,7 @@
 |---|---|
 | [`architecture/`](architecture/README.md) | 全体を見渡す図（コンテキスト、モジュール、AWS、デプロイ、エラー処理） |
 | [`adr/`](adr/README.md) | 設計判断の記録（Architecture Decision Record） |
+| [`operations/`](operations/tide-stations.md) | 運用の手順（[潮位観測地点マスタの作り方と年版の更新](operations/tide-stations.md)） |
 
 ## 初めて読む人の順番
 
