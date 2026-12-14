@@ -150,7 +150,7 @@
   - _Depends: 4.4_
   - _Requirements: 1.1, 1.2, 2.9, 3.1, 3.3, 3.4, 3.5, 5.1_
 
-- [ ] 6.3 (P) 一覧画面の地図にマーカーとポップアップを出す
+- [x] 6.3 (P) 一覧画面の地図にマーカーとポップアップを出す
   - 埋め込んだ JSON からすべての釣り場にマーカーを置き、全マーカーが収まる範囲（1件ならその地点を拡大）を表示する
   - マーカーを選ぶと、名前・種別・方位と編集画面へのリンクを、HTML として解釈しない方法で組み立てたポップアップに出す
   - 地図の状態（マーカーの数）を DOM の `data-*` 属性にも反映する
@@ -201,3 +201,4 @@
 - 5.2: `./gradlew architectureDocs` は generated/ を消してから作り直す（Documenter の既定）。PlantUML 1.2026.9 を専用の configuration で、smetana 配置・SANDBOX・--disable-metadata で動かす（Graphviz 不要、外部サーバーなし）。生成後に改行を LF に揃える。モジュールを足したら生成し直してコミットする
 - 6.1: 地図の共通部品は core/base-map.js（createBaseMap、showJapan、JAPAN_BOUNDS、data-map-ready）。Leaflet は画面の scripts フラグメントで classic script として読み、自前の JS は ES モジュールで import する。bootRun で日本全体の地図・タイル・OSM の出典の表示をブラウザで確認済み。bootRun をサブエージェントに任せると止まりやすいので、親が時間を区切って行う
 - 6.2: フォームの地図は spots/spot-form-map.js の initSpotFormMap。状態は地図の要素の data-has-marker / data-arrow-deg / data-picking と、案内の hidden 属性で E2E から読める。方位指定のボタンは JS が動くまで hidden。ブラウザでクリック・ドラッグ・矢印・方位の指定・422 の再表示を確認済み
+- 6.3: 一覧の地図は spots/spot-list-map.js の initSpotListMap。マーカーの数は data-marker-count、マーカーの title/alt は名前。ブラウザで全体表示・ポップアップ・script を含む名前のエスケープを確認済み

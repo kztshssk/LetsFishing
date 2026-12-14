@@ -113,7 +113,7 @@ class SpotListControllerTest {
     }
 
     @Test
-    void 一覧画面ではLeafletと地図の共通部品を読み込み地図の要素に日本全体を出す() {
+    void 一覧画面ではLeafletと一覧の地図を読み込み地図の要素からマーカーを置く() {
         given(findSpots.findAll()).willReturn(List.of());
 
         String html = render("/spots");
@@ -128,10 +128,42 @@ class SpotListControllerTest {
                         "<script src=\"/webjars/leaflet/",
                         "/dist/leaflet.js\"></script>",
                         "<script type=\"module\">",
-                        "import { createBaseMap, showJapan } from \"/js/core/base-map.js\";",
-                        "showJapan(createBaseMap(document.getElementById(\"spot-list-map\")));",
+                        "import { initSpotListMap } from \"/js/spots/spot-list-map.js\";",
+                        "initSpotListMap(document.getElementById(\"spot-list-map\"));",
                         "</script>",
                         "</body>");
+    }
+
+    // --- 地図（spots/spot-list-map.js。ブラウザの中の動きは E2E テストで確かめる） ---
+
+    @Test
+    void 一覧の地図のスクリプトを配信しマーカーとポップアップをHTMLとして解釈しない方法で作る() {
+        String listMap = staticText("/js/spots/spot-list-map.js");
+
+        assertThat(listMap)
+                .contains("export function initSpotListMap(")
+                .contains("import { createBaseMap, showJapan } from \"/js/core/base-map.js\"")
+                // data-spots の JSON からマーカーを置く（要件 4.2）
+                .contains("JSON.parse(")
+                .contains("dataset.spots")
+                .contains("L.marker(")
+                // 0件は日本全体、1件はその地点をズーム 12、2件以上は全マーカーが収まる範囲（要件 4.2、4.4）
+                .contains("showJapan(map)")
+                .contains("setView(")
+                .contains("12")
+                .contains("fitBounds(")
+                .contains("L.latLngBounds(")
+                // ポップアップは DOM と textContent で作り、編集画面へのリンクを出す（要件 4.3）
+                .contains("bindPopup(")
+                .contains("textContent")
+                .contains("editPath")
+                .contains("編集する")
+                // E2E テストのための地図の状態
+                .contains("dataset.markerCount")
+                // 利用者の入力を HTML として解釈させない
+                .doesNotContain("innerHTML")
+                .doesNotContain("insertAdjacentHTML")
+                .doesNotContain("outerHTML");
     }
 
     @Test
@@ -405,6 +437,12 @@ class SpotListControllerTest {
     private String render(String path) {
         MvcTestResult result = mvc.get().uri(path).exchange();
         assertThat(result).hasStatusOk().hasViewName("spots/list");
+        return body(result);
+    }
+
+    private String staticText(String uri) {
+        MvcTestResult result = mvc.get().uri(uri).exchange();
+        assertThat(result).hasStatusOk();
         return body(result);
     }
 
