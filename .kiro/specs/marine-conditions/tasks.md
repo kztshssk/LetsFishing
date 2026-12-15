@@ -56,7 +56,7 @@
   - _Boundary: GeoDistance, NearestStationSelector, TideStation_
   - _Requirements: 3.2, 4.2, 4.3_
 
-- [ ] 2.5 (P) 予報の系列と取得の窓を作る
+- [x] 2.5 (P) 予報の系列と取得の窓を作る
   - 気象と海洋予報の時間別の系列（海洋予報は格子点の座標と海面高度を含む）、今日〜3 日後の取得の窓、0.01 度に丸めた保存のキー、予報の種類を作る
   - 窓が要求の期間を含むかどうかの判定と、座標の丸めを単体テストで確かめられる
   - _Boundary: WeatherSeries, MarineSeries, ForecastWindow, ForecastKey, ForecastKind_
@@ -154,3 +154,4 @@
 - `TideExtremaEstimator.estimate(LocalDate firstDate, List<@Nullable Double>)` は系列の両端を極値にしない。2.6 は 1 日ずつでなく期間全体の系列を 1 回で渡す（日の境目の満干を落とさないため）。1 日 4 回を超えたら遅い時刻を除く。最終検証で design のシグネチャを実装に合わせる（2.2）
 - `TidePhaseTableTest` は `docs/architecture/conditions-data-format.md` の「## 潮回り」の節の表（`| 0, 1, 2 | 大潮 |` の形）を読んで照合する。6.2 で文書に節を足すときは、この見出しと表の形を保つ（2.3）
 - 距離は `GeoDistance.distanceKm`（球、R=6371 km）を使う。2.6 の WaveGrid の距離もこれで求める。最寄りの観測地点は上限ちょうどを含み、同じ距離なら地点記号の昇順。指定の地点に名称・座標・距離を付けるのは `TideStation.toRef`（3.3）（2.4）
+- design の `CachedForecastSource.get(ForecastWindow)` は要求の期間を受け取らず、「保存した 4 日分が要求の期間をすべて含むか」「一部だけ含む古い結果は含まれる日だけ使う」を判定できない。3.1 で get に要求の期間（from, to）を足し、判定には `ForecastWindow.covers(from, to)` を使う。前日に保存した窓でも covers は真になりうるので、3.2 で covers で判定するか windowStart == 今日で判定するかを決める。最終検証で design を実装に合わせる（2.5）
