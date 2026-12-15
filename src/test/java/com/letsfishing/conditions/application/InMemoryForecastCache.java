@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
  *   <li>保存は保存結果だけを上書きし、失敗の記録はそのまま残す。失敗の記録は失敗の記録だけを上書きし、保存結果はそのまま残す
  *   <li>{@link #failing()} で DB の失敗を真似る。port の約束どおり、読み出しは なし、書き込みは何もしない
  *   <li>書き込みの回数を {@link #writes()} で数える
+ *   <li>気象と海洋を並行に取得するテストで共有するので、読み書きを同期する
  * </ul>
  */
 final class InMemoryForecastCache implements ForecastCache {
@@ -30,38 +31,40 @@ final class InMemoryForecastCache implements ForecastCache {
     private int writes;
 
     /** 以降の読み書きを DB の失敗として扱う。 */
-    InMemoryForecastCache failing() {
+    synchronized InMemoryForecastCache failing() {
         this.failing = true;
         return this;
     }
 
     /** 失敗した書き込みを除く、書き込みの回数。 */
-    int writes() {
+    synchronized int writes() {
         return writes;
     }
 
     @Override
-    public Optional<CachedForecast<WeatherSeries>> findWeather(ForecastKey key) {
+    public synchronized Optional<CachedForecast<WeatherSeries>> findWeather(ForecastKey key) {
         return find(ForecastKind.WEATHER, key);
     }
 
     @Override
-    public Optional<CachedForecast<MarineSeries>> findMarine(ForecastKey key) {
+    public synchronized Optional<CachedForecast<MarineSeries>> findMarine(ForecastKey key) {
         return find(ForecastKind.MARINE, key);
     }
 
     @Override
-    public void saveWeather(ForecastKey key, WeatherSeries series, LocalDate windowStart, ZonedDateTime fetchedAt) {
+    public synchronized void saveWeather(
+            ForecastKey key, WeatherSeries series, LocalDate windowStart, ZonedDateTime fetchedAt) {
         save(ForecastKind.WEATHER, key, new CachedForecast.Saved<>(series, windowStart, fetchedAt));
     }
 
     @Override
-    public void saveMarine(ForecastKey key, MarineSeries series, LocalDate windowStart, ZonedDateTime fetchedAt) {
+    public synchronized void saveMarine(
+            ForecastKey key, MarineSeries series, LocalDate windowStart, ZonedDateTime fetchedAt) {
         save(ForecastKind.MARINE, key, new CachedForecast.Saved<>(series, windowStart, fetchedAt));
     }
 
     @Override
-    public void recordFailure(
+    public synchronized void recordFailure(
             ForecastKind kind, ForecastKey key, ZonedDateTime failedAt, @Nullable ZonedDateTime retryNotBefore) {
         if (failing) {
             return;
