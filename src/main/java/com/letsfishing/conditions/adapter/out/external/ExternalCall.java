@@ -11,6 +11,7 @@ import java.time.ZonedDateTime;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.function.ToIntFunction;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -23,6 +24,7 @@ import org.springframework.web.client.RestClientException;
  *
  * <ul>
  *   <li>成功: INFO（ソース名、件数、かかった時間、座標と期間）
+ *   <li>想定内のステータス（潮位表の 404 = 掲載なし）: INFO（ソース名、HTTP ステータス、かかった時間、対象）。本文は読まない
  *   <li>失敗: WARN（ソース名、理由、HTTP ステータス、かかった時間、座標と期間）。応答の本文は出さない
  * </ul>
  *
@@ -51,7 +53,7 @@ final class ExternalCall {
     }
 
     /**
-     * GET で取得し、応答の本文を値に変える。
+     * GET で取得し、応答の本文を値に変える。2xx 以外のステータスはすべて失敗にする。
      *
      * @param uri 要求の URI
      * @param bodyType 本文を受ける型
@@ -62,19 +64,55 @@ final class ExternalCall {
      */
     <B, T> FetchResult<T> get(
             URI uri, Class<B> bodyType, Function<B, T> mapper, ToIntFunction<T> count, String target) {
+        return get(uri, bodyType, mapper, count, target, status -> null);
+    }
+
+    /**
+     * GET で取得し、応答の本文を値に変える。2xx 以外でも想定内のステータス（潮位表の 404 = 掲載なしなど）は
+     * {@code expectedStatus} で値に変え、本文を読まずに INFO を 1 回出す。
+     *
+     * @param uri 要求の URI
+     * @param bodyType 本文を受ける型
+     * @param mapper 本文を値に変える。形式の誤りは {@link MalformedResponseException} で知らせる
+     * @param count 成功のログに出す件数
+     * @param target ログに出す対象（座標と期間など）
+     * @param expectedStatus 2xx 以外のステータスを値に変える。想定外のステータスなら null（失敗として分類する）
+     * @return 取得できた値（想定内のステータスの値を含む）、またはできなかった理由
+     */
+    <B, T> FetchResult<T> get(
+            URI uri,
+            Class<B> bodyType,
+            Function<B, T> mapper,
+            ToIntFunction<T> count,
+            String target,
+            IntFunction<@Nullable T> expectedStatus) {
         long start = System.nanoTime();
         AtomicReference<@Nullable Integer> status = new AtomicReference<>();
         try {
-            Outcome<B> outcome = restClient.get().uri(uri).exchange((request, response) -> {
+            Outcome<B, T> outcome = restClient.get().uri(uri).exchange((request, response) -> {
                 int code = response.getStatusCode().value();
                 status.set(code);
                 if (!response.getStatusCode().is2xxSuccessful()) {
-                    return new Outcome<B>(null, ExternalFailures.ofStatus(code, response.getHeaders(), clock));
+                    T expected = expectedStatus.apply(code);
+                    if (expected != null) {
+                        return new Outcome<B, T>(null, expected, null);
+                    }
+                    return new Outcome<B, T>(null, null, ExternalFailures.ofStatus(code, response.getHeaders(), clock));
                 }
-                return new Outcome<>(response.bodyTo(bodyType), null);
+                return new Outcome<B, T>(response.bodyTo(bodyType), null, null);
             });
             if (outcome.failure() != null) {
                 return failed(outcome.failure(), status.get(), start, target, "HTTP status");
+            }
+            T expected = outcome.expected();
+            if (expected != null) {
+                log.info(
+                        "External source answered with expected status: source={} status={} elapsedMs={} {}",
+                        source,
+                        status.get(),
+                        elapsedMillis(start),
+                        target);
+                return new FetchResult.Fetched<>(expected, ZonedDateTime.now(clock));
             }
             B body = outcome.body();
             if (body == null) {
@@ -126,6 +164,9 @@ final class ExternalCall {
         return Duration.ofNanos(System.nanoTime() - start).toMillis();
     }
 
-    /** 応答の本文、またはステータスでの失敗。 */
-    private record Outcome<B>(@Nullable B body, @Nullable Failure failure) {}
+    /** 応答の本文、想定内のステータスの値、またはステータスでの失敗のどれか 1 つ。 */
+    private record Outcome<B, T>(
+            @Nullable B body,
+            @Nullable T expected,
+            @Nullable Failure failure) {}
 }

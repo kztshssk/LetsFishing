@@ -201,6 +201,18 @@ class OpenMeteoWeatherClientTest {
     }
 
     @Test
+    void 気象予報では404も掲載なしにせずUPSTREAM_ERRORになりWARNを1回出す() {
+        // 404 を値に変えるのは潮位表のクライアントだけ（ExternalCall の既定は 2xx 以外をすべて失敗にする）
+        server.expect(requestTo(Matchers.startsWith(BASE_URL))).andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertFailed(client.fetch(LOCATION, START, END), SourceProblem.UPSTREAM_ERROR, null);
+        assertThat(logs.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getFormattedMessage()).contains("status=404");
+        });
+    }
+
+    @Test
     void 利用上限429はRATE_LIMITEDになりRetry_Afterの秒数を渡す() {
         server.expect(requestTo(Matchers.startsWith(BASE_URL))).andRespond(withTooManyRequests(120));
 

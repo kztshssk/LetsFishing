@@ -50,8 +50,8 @@ public class OpenMeteoMarineClient implements MarineForecastFetcher {
 
     @Override
     public FetchResult<MarineSeries> fetch(Coordinates location, LocalDate startDate, LocalDate endDate) {
-        String latitude = OpenMeteoWeatherClient.plain(location.latitude());
-        String longitude = OpenMeteoWeatherClient.plain(location.longitude());
+        String latitude = OpenMeteoParsing.plain(location.latitude());
+        String longitude = OpenMeteoParsing.plain(location.longitude());
         URI uri = UriComponentsBuilder.fromUriString(baseUrl)
                 .pathSegment("v1", "marine")
                 .queryParam("latitude", latitude)

@@ -7,7 +7,6 @@ import com.letsfishing.conditions.application.FetchResult;
 import com.letsfishing.conditions.application.WeatherForecastFetcher;
 import com.letsfishing.conditions.domain.WeatherSeries;
 import com.letsfishing.core.Coordinates;
-import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
@@ -49,8 +48,8 @@ public class OpenMeteoWeatherClient implements WeatherForecastFetcher {
 
     @Override
     public FetchResult<WeatherSeries> fetch(Coordinates location, LocalDate startDate, LocalDate endDate) {
-        String latitude = plain(location.latitude());
-        String longitude = plain(location.longitude());
+        String latitude = OpenMeteoParsing.plain(location.latitude());
+        String longitude = OpenMeteoParsing.plain(location.longitude());
         URI uri = UriComponentsBuilder.fromUriString(baseUrl)
                 .pathSegment("v1", "forecast")
                 .queryParam("latitude", latitude)
@@ -101,10 +100,5 @@ public class OpenMeteoWeatherClient implements WeatherForecastFetcher {
         } catch (IllegalArgumentException e) {
             throw new MalformedResponseException("hourly.time is not in strictly ascending order", e);
         }
-    }
-
-    /** 座標を指数表記なしの 10 進で書く（{@code 1.0E-4} のような表記を URL に入れない）。 */
-    static String plain(double value) {
-        return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
     }
 }
