@@ -78,7 +78,7 @@
   - フェイクを使ってコンパイルが通り、取得の結果の両方の場合を扱わないとコンパイルできないことを確かめられる
   - _Requirements: 8.2, 10.4_
 
-- [ ] 3.2 予報の取得の方針を作る
+- [x] 3.2 予報の取得の方針を作る
   - design の「予報の取得の方針」の図のとおりに、保存期間内の保存結果、控える期間、外部からの取得と保存、失敗の記録、許容期間内の古い結果（期間の一部しか含まない場合を含む）、値なしを扱う。429 の `Retry-After` を控える期間に反映する
   - フェイクを使った単体テストで、保存期間内は取得しない、期間切れで取り直す、失敗で古い結果を `stale` で返す、控える期間内は取得しない、保存結果がなければ欠損になることを確かめられる
   - _Requirements: 7.1, 7.2, 7.3, 7.6, 8.1_
@@ -162,3 +162,5 @@
 - design のエラー処理の表（マスタの読み出し失敗 → 代替、理由 UPSTREAM_ERROR）と port `TideStationRepository.findAll()`（DB の失敗 → 空の一覧）が食い違う。3.3 で `findAll` の戻り値を失敗と区別できる形（例: `Optional<List<TideStation>>`、空なら DB の失敗）に変え、要件 5.2 の理由を正確にする。5.2 のアダプタもそれに合わせる（3.1）
 - `InMemoryForecastCache`（テストのフェイク）はスレッドセーフでない。3.4 で気象と海洋を仮想スレッドから並行に取得するテストの前に同期化する（3.1）
 - 最終検証で同期する: error-handling.md のコード例の `FailureReason` を design の `SourceProblem` に、design の SourcedSeries・TideTableResult の置き場所を application から domain に（3.1）
+- `CachedForecastSource` は static ファクトリ `weather(fetcher, cache, settings, clock)`・`marine(...)` で作る（design の public コンストラクタから変更。`ForecastCache` が型ごとの find/save を持つため）。`get(window, from, to)` の window は呼び出し元が今日から作る。保存結果の判定は covers（前日の窓でも期間を含めば使う）。古い結果は常に stale=true、期間と重ならなければ MISSING、期間ちょうどで期間切れ。古いキャッシュで代用したときのログは出さない（WARN はクライアントで 1 回）。最終検証で design のシグネチャを合わせる（3.2）
+- 予報のキャッシュの保存は失敗の記録を消さない（フェイクと同じ意味）。5.1 のアダプタもこれに合わせる（3.2）
