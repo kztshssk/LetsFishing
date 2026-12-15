@@ -95,7 +95,7 @@
   - _Requirements: 1.1, 1.7, 6.5, 8.2, 8.4, 9.4_
 
 - [ ] 4. 外部 API のアダプタ
-- [ ] 4.1 外部 API の共通部分と気象予報のクライアントを作る
+- [x] 4.1 外部 API の共通部分と気象予報のクライアントを作る
   - 組み立てのクラスに、接続と読み取りの時間切れ（設定値）を付けた外部 API 用の `RestClient` を用意する
   - 技術の例外と HTTP ステータスを取得の問題（時間切れ、利用上限、障害、形式の誤り）に変える共通部分と、WARN・INFO のログを作る
   - 気象予報を 1 回の呼び出しで全変数まとめて取り、系列に変える。値なしはそのまま保つ
@@ -168,3 +168,6 @@
 - 潮位表の形式の誤り（解析の失敗・別の年の本文）はアダプタでは見つけられないので、`TideTableSource` で MALFORMED_RESPONSE として失敗を記録し、SLF4J の WARN を 1 回出す。最終検証で design の「出力 port」の `findAll` と、error-handling.md の「外部ソースの障害は出力アダプタで WARN」の例外を同期する（3.3）
 - `MarineConditionsService(weatherSource, marineSource, tideSource, settings, clock)`。6.1 はこの形で組み立てる。`@Transactional` は付けない。取得の方針が投げた想定外の例外（バグ）は欠損にせずそのまま上げる（ERROR は共通ハンドラで 1 回）。呼び出し元の MDC（requestId）を取得の仮想スレッドに引き継ぐ。最終検証で design の責務に書き足す（3.4）
 - Service は待ち時間の上限を持たず、外部 API のクライアントの時間切れに頼る。4.1・6.1 で、読み取りの時間切れが応答の本文の受け取りまで含めて 10 秒で打ち切るか、接続と読み取りが積み重ならないかを確かめる。潮位表が年をまたいで 2 年分を順に取ると最悪で約 20 秒になりうる点は、最終検証で design の「約 10 秒」との整合を判断する（3.4）
+- 時間切れは確認済み: Spring 7 の `JdkClientHttpRequest` は `sendAsync` の直後から 1 つのタイマーで数え、接続から本文の受け取りまで含めて `http-timeout` で打ち切る（積み重ならない）。本文の途中の時間切れは IOException になるので、`ExternalCall` は経過時間が `http-timeout` 以上の失敗も TIMEOUT にする（4.1）
+- 外部 API の共通部分は `adapter/out/external` の `ExternalCall`（1 回の GET、計時、FetchResult、WARN/INFO を 1 回）・`ExternalFailures`（分類、Retry-After）・`OpenMeteoParsing`（4.2 で再利用）。今の `ExternalCall.get` は 2xx 以外をすべて失敗にするので、4.3 で 404（掲載なし）を扱えるよう拡張する。最終検証で design のファイル構成に `ExternalCall`・`OpenMeteoParsing` を足す（4.1）
+- `conditionsRestClient` は型 `RestClient` の Bean。6.1 では名前か修飾子で注入する。JDK の `HttpClient` は Bean でなく close されない（daemon スレッドなので実害は小さい）（4.1）

@@ -199,6 +199,17 @@
   - 潮位は負の値があり（`-17`）、3 文字の中に符号が入る。隣の値と空白なしでつながる（`-17-10`）ので、列の位置で切り出す必要がある
   - 空き枠は時刻 `9999`・潮位 `999` で、連続すると `9999999` の繰り返しになる。見本の 7 日（2026-12-13〜19）はすべて 3・4 組目が空き枠で、2026-12-19 は満潮が 1 回だけ（2〜4 組目が空き枠）
 
+### 確かめた結果（タスク 4.1）
+外部 API の時間切れが、応答の本文の受け取りまで含めて `http-timeout`（既定 10 秒）で打ち切るか、接続と読み取りの時間切れが積み重ならないかを、Spring Framework 7.0.11 の `JdkClientHttpRequestFactory`・`JdkClientHttpRequest` のソースと、ループバックの HTTP サーバーを使うテスト（`ConditionsRestClientTest`）で確かめた。
+
+- **設定**: `ConditionsConfig.externalRestClient(timeout)` で、JDK の `HttpClient` の `connectTimeout` と、`JdkClientHttpRequestFactory.setReadTimeout` に同じ `http-timeout` を設定する
+- **Spring 7 の読み取りの時間切れの仕組み**: `HttpRequest.Builder.timeout`（応答のヘッダーを受け取るまでしか効かない）は使わず、Spring の `TimeoutHandler` が `sendAsync` の直後から 1 つのタイマーで数える。接続と名前解決はその後に非同期で行われるので、タイマーの内に入る
+  - 応答のヘッダーを受け取る前に過ぎれば、要求を取り消して `HttpTimeoutException` を投げる
+  - ヘッダーを受け取った後、本文の受け取りの途中で過ぎれば、本文のストリームを閉じる。読み取り中のスレッドには `IOException`（時間切れの型ではない）が返る
+- **結論**: 接続もこのタイマーの内に入るので、接続と読み取りの時間切れは積み重ならない。1 回の要求は、接続・応答の開始・本文の受け取りのすべてを含めて `http-timeout` で打ち切られる（要件 8.3）。テストでは、時間切れ 500 ミリ秒に対し、ヘッダーが来ない場合も本文の途中で止まる場合も約 510 ミリ秒で打ち切った
+- **分類への影響**: 本文の途中で打ち切られた場合の例外は時間切れの型を含まないので、`ExternalFailures` は「時間切れの例外を原因に含む」か「要求の開始から `http-timeout` 以上たってからの失敗」のどちらかを `TIMEOUT` とする
+- 名前解決（DNS）は JDK の `HttpClient` の中で同期に行われうるが、`sendAsync` の後なのでタイマーの内に入る。接続の時間切れだけを確かめるテストは、外部のネットワークに出ないと作れないので行っていない（ソースの読み取りで確かめた）
+
 ## 参照
 - [Open-Meteo Marine Weather API](https://open-meteo.com/en/docs/marine-weather-api) — 海洋予報の変数と `cell_selection`
 - [Open-Meteo（GitHub）](https://github.com/open-meteo/open-meteo) — API の仕様
