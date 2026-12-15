@@ -71,7 +71,7 @@
   - _Requirements: 1.1, 1.2, 2.3, 3.2, 3.3, 3.4, 4.5, 5.1, 5.2, 5.3, 5.4, 5.5, 8.1, 8.4, 9.1, 9.2, 9.3_
 
 - [ ] 3. アプリケーション: 取得の方針とユースケース
-- [ ] 3.1 出力 port と受け渡しの型を定義する
+- [x] 3.1 出力 port と受け渡しの型を定義する
   - 気象・海洋予報・潮位表の取得、予報と潮位表のキャッシュ、観測地点マスタの出力 port を design の契約どおりに定義する。キャッシュの port の Javadoc に「DB の失敗は例外にせず、読み出しは なし、書き込みは何もしない」約束を書く
   - 取得の結果（取得できた／できなかった）、保存した予報・潮位表、系列と取得状態の組、潮汐の材料の型を定義する
   - テスト用に、各出力 port のメモリ上のフェイクを用意する
@@ -158,3 +158,7 @@
 - domain は application に依存できないので、組み立ての入力型は domain の `ConditionsAssembler.Forecast<T>(series, status)` と `ConditionsAssembler.TideTables(station, selection, years, unavailableReason, fetchedAt)` にした。3.1 では application に同じ型を二重に作らず、`CachedForecastSource`・`TideTableSource` はこれらを返す（必要なら design の名前 `SourcedSeries`・`TideTableResult` で domain の独立したファイルに出す）。最終検証で design の型の置き場所を直す（2.6）
 - 警告距離は `new ConditionsAssembler(settings.waveGridWarningDistanceKm())` で渡す。日の出入り・月齢・潮回りは assembler の中で計算するので、3.4 の Service では計算しない。出典は `SourceAttributions.ALL` を 3.4 の `attributions()` で使う（2.6）
 - 代替の潮位は m × 100 を 0.1 cm に丸める。満干の推定には期間の前後 1 日も含めて渡す。FALLBACK の取得時刻と古さは海洋予報から取る。理由がなければ、地点なしは NO_STATION_NEARBY、地点ありは INCOMPLETE_TABLE。0.1 cm の丸めは 6.2 の形式の文書に書く（2.6）
+- 2.6 の入れ子の型は design の名前で domain の独立したファイル `SourcedSeries<T>`・`TideTableResult` に出した。`ConditionsAssembler.assemble(query, SourcedSeries<WeatherSeries>, SourcedSeries<MarineSeries>, TideTableResult)`（3.1）
+- design のエラー処理の表（マスタの読み出し失敗 → 代替、理由 UPSTREAM_ERROR）と port `TideStationRepository.findAll()`（DB の失敗 → 空の一覧）が食い違う。3.3 で `findAll` の戻り値を失敗と区別できる形（例: `Optional<List<TideStation>>`、空なら DB の失敗）に変え、要件 5.2 の理由を正確にする。5.2 のアダプタもそれに合わせる（3.1）
+- `InMemoryForecastCache`（テストのフェイク）はスレッドセーフでない。3.4 で気象と海洋を仮想スレッドから並行に取得するテストの前に同期化する（3.1）
+- 最終検証で同期する: error-handling.md のコード例の `FailureReason` を design の `SourceProblem` に、design の SourcedSeries・TideTableResult の置き場所を application から domain に（3.1）

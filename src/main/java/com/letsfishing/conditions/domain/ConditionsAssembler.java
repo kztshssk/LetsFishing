@@ -9,18 +9,15 @@ import com.letsfishing.conditions.SourceProblem;
 import com.letsfishing.conditions.SourceState;
 import com.letsfishing.conditions.SourceStatus;
 import com.letsfishing.conditions.SourceStatuses;
-import com.letsfishing.conditions.StationSelection;
 import com.letsfishing.conditions.TideDatum;
 import com.letsfishing.conditions.TideEvent;
 import com.letsfishing.conditions.TideInfo;
 import com.letsfishing.conditions.TideSource;
-import com.letsfishing.conditions.TideStationRef;
 import com.letsfishing.conditions.WaveGrid;
 import com.letsfishing.core.Coordinates;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -64,42 +61,6 @@ public final class ConditionsAssembler {
     }
 
     /**
-     * 予報の系列と取得状態の組。
-     *
-     * @param series 要求の期間をまかなう系列。値がなければ null
-     * @param status そのソースの取得状態
-     * @param <T> {@link WeatherSeries} か {@link MarineSeries}
-     */
-    public record Forecast<T>(@Nullable T series, SourceStatus status) {
-
-        public Forecast {
-            Objects.requireNonNull(status, "status must not be null");
-        }
-    }
-
-    /**
-     * 潮汐の材料（観測地点と潮位表）。
-     *
-     * @param station 選んだ（指定された）観測地点。なければ null
-     * @param selection 観測地点の選ばれ方
-     * @param years 期間に必要な年のうち、得られた潮位表の解析結果
-     * @param unavailableReason 潮位表を得られなかった理由（地点がない、掲載なし、取得の失敗など）。なければ null
-     * @param fetchedAt 潮位表の取得時刻。潮位表がなければ null
-     */
-    public record TideTables(
-            @Nullable TideStationRef station,
-            StationSelection selection,
-            List<TideTableYear> years,
-            @Nullable SourceProblem unavailableReason,
-            @Nullable ZonedDateTime fetchedAt) {
-
-        public TideTables {
-            Objects.requireNonNull(selection, "selection must not be null");
-            years = List.copyOf(years);
-        }
-    }
-
-    /**
      * 結果を組み立てる。
      *
      * @param query 要求（検証済み）
@@ -110,7 +71,10 @@ public final class ConditionsAssembler {
      * @throws IllegalArgumentException 要求の開始日が終了日より後のとき
      */
     public MarineConditions assemble(
-            ConditionsQuery query, Forecast<WeatherSeries> weather, Forecast<MarineSeries> marine, TideTables tide) {
+            ConditionsQuery query,
+            SourcedSeries<WeatherSeries> weather,
+            SourcedSeries<MarineSeries> marine,
+            TideTableResult tide) {
         LocalDate start = query.startDate();
         LocalDate end = query.endDate();
         if (start.isAfter(end)) {
@@ -210,7 +174,7 @@ public final class ConditionsAssembler {
             Map<LocalDate, List<TideEvent>> lows,
             boolean estimated) {}
 
-    private static Tide resolveTide(List<LocalDate> dates, Forecast<MarineSeries> marine, TideTables tide) {
+    private static Tide resolveTide(List<LocalDate> dates, SourcedSeries<MarineSeries> marine, TideTableResult tide) {
         Optional<Tide> official = fromTideTables(dates, tide);
         if (official.isPresent()) {
             return official.get();
@@ -230,7 +194,7 @@ public final class ConditionsAssembler {
     }
 
     /** 期間内の全日が潮位表からそろうときだけ、気象庁の潮位にする（要件 4.4、4.5、5.3）。 */
-    private static Optional<Tide> fromTideTables(List<LocalDate> dates, TideTables tide) {
+    private static Optional<Tide> fromTideTables(List<LocalDate> dates, TideTableResult tide) {
         Map<LocalDateTime, Double> hourlyCm = new HashMap<>();
         Map<LocalDate, List<TideEvent>> highs = new HashMap<>();
         Map<LocalDate, List<TideEvent>> lows = new HashMap<>();
@@ -261,7 +225,7 @@ public final class ConditionsAssembler {
     }
 
     /** 気象庁の潮位を使えなかった理由。材料に理由がなければ、地点がないか、潮位表が期間の一部しかないかで決める。 */
-    private static SourceProblem fallbackReason(TideTables tide) {
+    private static SourceProblem fallbackReason(TideTableResult tide) {
         SourceProblem reason = tide.unavailableReason();
         if (reason != null) {
             return reason;
@@ -285,7 +249,7 @@ public final class ConditionsAssembler {
             List<LocalDate> dates,
             MarineSeries marineSeries,
             SourceStatus marineStatus,
-            TideTables tide,
+            TideTableResult tide,
             SourceProblem reason) {
         LocalDate first = dates.getFirst();
         LocalDate last = dates.getLast();

@@ -122,22 +122,20 @@ class ConditionsAssemblerTest {
         return new TideTableYear("MR", year, map);
     }
 
-    private static ConditionsAssembler.TideTables tables(TideTableYear... years) {
-        return new ConditionsAssembler.TideTables(
-                MERA, StationSelection.NEAREST, List.of(years), null, TIDE_FETCHED_AT);
+    private static TideTableResult tables(TideTableYear... years) {
+        return new TideTableResult(MERA, StationSelection.NEAREST, List.of(years), null, TIDE_FETCHED_AT);
     }
 
-    private static ConditionsAssembler.TideTables noStation() {
-        return new ConditionsAssembler.TideTables(
-                null, StationSelection.NONE, List.of(), SourceProblem.NO_STATION_NEARBY, null);
+    private static TideTableResult noStation() {
+        return new TideTableResult(null, StationSelection.NONE, List.of(), SourceProblem.NO_STATION_NEARBY, null);
     }
 
-    private static <T> ConditionsAssembler.Forecast<T> ok(T series, SourceStatus status) {
-        return new ConditionsAssembler.Forecast<>(series, status);
+    private static <T> SourcedSeries<T> ok(T series, SourceStatus status) {
+        return new SourcedSeries<>(series, status);
     }
 
-    private static <T> ConditionsAssembler.Forecast<T> missing() {
-        return new ConditionsAssembler.Forecast<>(null, MISSING_TIMEOUT);
+    private static <T> SourcedSeries<T> missing() {
+        return new SourcedSeries<>(null, MISSING_TIMEOUT);
     }
 
     private static ZonedDateTime at(LocalDate date, int hour) {
@@ -337,7 +335,7 @@ class ConditionsAssemblerTest {
     @Test
     void 指定された地点は選ばれ方を指定として返す() {
         TideStationRef specified = new TideStationRef("ZZ", null, null, null);
-        ConditionsAssembler.TideTables tide = new ConditionsAssembler.TideTables(
+        TideTableResult tide = new TideTableResult(
                 specified, StationSelection.SPECIFIED, List.of(), SourceProblem.NOT_PUBLISHED, null);
 
         MarineConditions result = assembler.assemble(query(TODAY, TODAY), missing(), missing(), tide);
@@ -434,8 +432,8 @@ class ConditionsAssemblerTest {
     @Test
     void 代替の取得状態は海洋予報の取得時刻と古さと代替の理由を持つ() {
         SourceStatus staleMarine = new SourceStatus(SourceState.OK, MARINE_FETCHED_AT, true, SourceProblem.TIMEOUT);
-        ConditionsAssembler.TideTables notPublished = new ConditionsAssembler.TideTables(
-                MERA, StationSelection.NEAREST, List.of(), SourceProblem.NOT_PUBLISHED, null);
+        TideTableResult notPublished =
+                new TideTableResult(MERA, StationSelection.NEAREST, List.of(), SourceProblem.NOT_PUBLISHED, null);
 
         MarineConditions result = assembler.assemble(
                 query(TODAY, TODAY), missing(), ok(marineNear(tideWave(3)), staleMarine), notPublished);
@@ -448,8 +446,7 @@ class ConditionsAssemblerTest {
 
     @Test
     void 観測地点がなく理由もなければ近くに地点がないことを理由にする() {
-        ConditionsAssembler.TideTables none =
-                new ConditionsAssembler.TideTables(null, StationSelection.NONE, List.of(), null, null);
+        TideTableResult none = new TideTableResult(null, StationSelection.NONE, List.of(), null, null);
 
         MarineConditions result =
                 assembler.assemble(query(TODAY, TODAY), missing(), ok(marineNear(tideWave(3)), MARINE_OK), none);
@@ -581,9 +578,9 @@ class ConditionsAssemblerTest {
         SourceStatus noStatus = null;
         StationSelection noSelection = null;
 
-        assertThatThrownBy(() -> new ConditionsAssembler.Forecast<WeatherSeries>(null, noStatus))
+        assertThatThrownBy(() -> new SourcedSeries<WeatherSeries>(null, noStatus))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> new ConditionsAssembler.TideTables(null, noSelection, List.of(), null, null))
+        assertThatThrownBy(() -> new TideTableResult(null, noSelection, List.of(), null, null))
                 .isInstanceOf(NullPointerException.class);
     }
 }
