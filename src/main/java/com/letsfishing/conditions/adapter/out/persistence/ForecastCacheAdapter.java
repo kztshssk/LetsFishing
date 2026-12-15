@@ -145,17 +145,6 @@ public class ForecastCacheAdapter implements ForecastCache {
                 kind,
                 key.latitudeKey(),
                 key.longitudeKey(),
-                detail(e));
-    }
-
-    /** 例外の型の名前だけを出す（SQL の例外のメッセージには値が入りうるため）。 */
-    private static String detail(Exception e) {
-        Throwable root = e;
-        while (root.getCause() != null && root.getCause() != root) {
-            root = root.getCause();
-        }
-        return root == e
-                ? e.getClass().getSimpleName()
-                : e.getClass().getSimpleName() + " caused by " + root.getClass().getSimpleName();
+                PersistenceFailures.detail(e));
     }
 }

@@ -113,7 +113,7 @@
   - `MockRestServiceServer` と見本で、URL、本文の受け取り、404 と 5xx の扱いを確かめられる
   - _Requirements: 4.4, 8.5_
 
-- [ ] 5. 永続化のアダプタ
+- [x] 5. 永続化のアダプタ
 - [x] 5.1 (P) 予報のキャッシュのアダプタを作る
   - 系列を JSON の文字列にして保存・読み出しし、失敗の時刻と次に問い合わせてよい時刻を記録する。読めない JSON は保存結果なしとして扱う
   - DB の失敗は WARN を 1 回出して、読み出しは なし、書き込みは何もしないにする
@@ -122,7 +122,7 @@
   - _Depends: 1.2, 2.5, 3.1_
   - _Requirements: 7.1, 7.7, 8.2_
 
-- [ ] 5.2 潮位表のキャッシュと観測地点マスタのアダプタを作る
+- [x] 5.2 潮位表のキャッシュと観測地点マスタのアダプタを作る
   - 潮位表の本文・掲載なし・失敗を時刻とともに保存・読み出しする。観測地点マスタを読み、度・分を度に換算して返す
   - DB の失敗は WARN を 1 回出して、出力 port の約束に変える
   - Testcontainers のテストで、保存と読み出し、掲載なしの記録、再起動後の読み出し、観測地点の数件（稚内 WN など）の座標が一覧表と一致することを確かめられる
@@ -175,3 +175,4 @@
 - `ExternalCall.get` に、想定内のステータスを値に変える `expectedStatus` を取るオーバーロードを足した（既存の get は `status -> null`）。潮位表の 404 は NotPublished と INFO 1 回。潮位表の 429 の Retry-After は port に入れ物がないので使わない。`plain` は `OpenMeteoParsing` に移した。`JmaTideTableClient` の `@Nullable Optional<String>`（3 状態）は private の sealed か record に直してよい（任意）（4.3）
 - 永続化アダプタは DB の失敗として `DataAccessException | TransactionException` を捕まえる（接続できないときは `CannotCreateTransactionException` になるため）。5.2 も同じにする。最終検証で design の「永続化アダプタ」に書き足す。書き込みは PostgreSQL のネイティブ upsert で列ごとに上書きする（5.1）
 - `SeriesJson` は厳しい設定（未知・欠けた項目は読めない）。系列の record に項目を足すと既存のキャッシュは一度取り直しになる。6.2 か最終検証で運用上の帰結を書く。アダプタは `@Component` で自動登録されるので、6.1 で `ForecastCache` の Bean を二重に作らない（5.1）
+- 潮位表のキャッシュの upsert は状態・時刻・本文の 3 列を常に上書きする（port の Javadoc とフェイクどおり）。同時の取得や DB の一時的な失敗が重なると、有効な本文が FAILED・NOT_PUBLISHED で消えうるが、控える期間のあとに取り直せば戻る。守るなら「既存が FOUND で新しい状態が FOUND でなければ更新しない」条件を足す（任意）。`TideTableCacheAdapter`・`TideStationAdapter` は `@Component` なので 6.1 で二重に作らない（5.2）
