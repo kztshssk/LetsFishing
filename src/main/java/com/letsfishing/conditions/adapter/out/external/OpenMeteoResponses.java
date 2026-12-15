@@ -40,4 +40,40 @@ final class OpenMeteoResponses {
             @JsonProperty("wind_gusts_10m") @Nullable List<@Nullable Double> windGusts10m,
             @Nullable List<@Nullable Double> precipitation,
             @JsonProperty("weather_code") @Nullable List<@Nullable Integer> weatherCode) {}
+
+    /**
+     * 海洋予報（{@code /v1/marine}）の応答。
+     *
+     * @param latitude 値を返した格子点の緯度（指定座標ではない、要件 3.2）
+     * @param longitude 値を返した格子点の経度
+     * @param hourly 時間別の値
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record MarineForecast(
+            @Nullable Double latitude,
+            @Nullable Double longitude,
+            @Nullable MarineHourly hourly) {}
+
+    /**
+     * 海洋予報の時間別の値。各変数は {@code time} と同じ長さの配列で、値なしは null（要件 3.4）。
+     *
+     * @param time 時刻（地方時、{@code 2026-12-15T00:00} の形）
+     * @param waveHeight 有義波高（m）
+     * @param waveDirection 波向（度）
+     * @param wavePeriod 波の周期（秒）
+     * @param swellWaveHeight うねりの波高（m）
+     * @param swellWaveDirection うねりの波向（度）
+     * @param swellWavePeriod うねりの周期（秒）
+     * @param seaLevelHeightMsl 平均海面からの海面高度（m）
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record MarineHourly(
+            @Nullable List<@Nullable String> time,
+            @JsonProperty("wave_height") @Nullable List<@Nullable Double> waveHeight,
+            @JsonProperty("wave_direction") @Nullable List<@Nullable Double> waveDirection,
+            @JsonProperty("wave_period") @Nullable List<@Nullable Double> wavePeriod,
+            @JsonProperty("swell_wave_height") @Nullable List<@Nullable Double> swellWaveHeight,
+            @JsonProperty("swell_wave_direction") @Nullable List<@Nullable Double> swellWaveDirection,
+            @JsonProperty("swell_wave_period") @Nullable List<@Nullable Double> swellWavePeriod,
+            @JsonProperty("sea_level_height_msl") @Nullable List<@Nullable Double> seaLevelHeightMsl) {}
 }

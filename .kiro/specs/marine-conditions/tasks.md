@@ -103,7 +103,7 @@
   - _Depends: 1.1, 1.3, 3.1_
   - _Requirements: 2.1, 2.2, 2.3, 8.3, 8.5, 10.4_
 
-- [ ] 4.2 海洋予報のクライアントを作る
+- [x] 4.2 海洋予報のクライアントを作る
   - 波・うねりと海面高度を 1 回の呼び出しで取り、応答の格子点の座標とともに系列に変える。値なしはそのまま保つ
   - `MockRestServiceServer` と見本で、格子点の座標の取り出し、全時刻が値なしの応答の扱い、失敗の分類を確かめられる
   - _Requirements: 3.1, 3.2, 3.4, 8.5_
@@ -171,3 +171,4 @@
 - 時間切れは確認済み: Spring 7 の `JdkClientHttpRequest` は `sendAsync` の直後から 1 つのタイマーで数え、接続から本文の受け取りまで含めて `http-timeout` で打ち切る（積み重ならない）。本文の途中の時間切れは IOException になるので、`ExternalCall` は経過時間が `http-timeout` 以上の失敗も TIMEOUT にする（4.1）
 - 外部 API の共通部分は `adapter/out/external` の `ExternalCall`（1 回の GET、計時、FetchResult、WARN/INFO を 1 回）・`ExternalFailures`（分類、Retry-After）・`OpenMeteoParsing`（4.2 で再利用）。今の `ExternalCall.get` は 2xx 以外をすべて失敗にするので、4.3 で 404（掲載なし）を扱えるよう拡張する。最終検証で design のファイル構成に `ExternalCall`・`OpenMeteoParsing` を足す（4.1）
 - `conditionsRestClient` は型 `RestClient` の Bean。6.1 では名前か修飾子で注入する。JDK の `HttpClient` は Bean でなく close されない（daemon スレッドなので実害は小さい）（4.1）
+- 海洋予報の全時刻が値なしの応答は Fetched（格子点と全項目 null の系列）。格子点の座標の欠落・範囲外は MALFORMED_RESPONSE（最終検証で design の失敗の分類に足す）。`OpenMeteoMarineClient` は座標の文字列化に `OpenMeteoWeatherClient.plain` を借りている。4.3 か最終検証で `OpenMeteoParsing` へ移す（4.2）
