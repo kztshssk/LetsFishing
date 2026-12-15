@@ -12,7 +12,7 @@ import java.util.Optional;
  *
  * <ul>
  *   <li>{@link #findAll()} は追加した順で返す（並び順は約束しない）
- *   <li>{@link #failing()} で DB の失敗を真似る。port の約束どおり、読み出しは なし（空の一覧、{@link Optional#empty()}）
+ *   <li>{@link #failing()} で DB の失敗を真似る。port の約束どおり、読み出しは なし（どちらも {@link Optional#empty()}）
  * </ul>
  */
 final class InMemoryTideStationRepository implements TideStationRepository {
@@ -35,11 +35,11 @@ final class InMemoryTideStationRepository implements TideStationRepository {
     }
 
     @Override
-    public List<TideStation> findAll() {
+    public Optional<List<TideStation>> findAll() {
         if (failing) {
-            return List.of();
+            return Optional.empty();
         }
-        return new ArrayList<>(stations.values());
+        return Optional.of(new ArrayList<>(stations.values()));
     }
 
     @Override

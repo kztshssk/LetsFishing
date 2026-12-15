@@ -83,7 +83,7 @@
   - フェイクを使った単体テストで、保存期間内は取得しない、期間切れで取り直す、失敗で古い結果を `stale` で返す、控える期間内は取得しない、保存結果がなければ欠損になることを確かめられる
   - _Requirements: 7.1, 7.2, 7.3, 7.6, 8.1_
 
-- [ ] 3.3 潮位表の取得の方針を作る
+- [x] 3.3 潮位表の取得の方針を作る
   - 観測地点を決め（指定はマスタになくても使う、なければ上限距離つきの最寄り）、期間に必要な年の潮位表を、保存結果・掲載なしの記録・控える期間・外部からの取得の順に得て解析する。404 は掲載なしとして記録する
   - フェイクを使った単体テストで、地点・年ごとに 1 回だけ取得する、掲載なしの記録の 24 時間は問い合わせない、年をまたぐ期間で 2 年分を使う、指定の地点が選ばれ方に表れることを確かめられる
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 7.4, 7.5_
@@ -164,3 +164,5 @@
 - 最終検証で同期する: error-handling.md のコード例の `FailureReason` を design の `SourceProblem` に、design の SourcedSeries・TideTableResult の置き場所を application から domain に（3.1）
 - `CachedForecastSource` は static ファクトリ `weather(fetcher, cache, settings, clock)`・`marine(...)` で作る（design の public コンストラクタから変更。`ForecastCache` が型ごとの find/save を持つため）。`get(window, from, to)` の window は呼び出し元が今日から作る。保存結果の判定は covers（前日の窓でも期間を含めば使う）。古い結果は常に stale=true、期間と重ならなければ MISSING、期間ちょうどで期間切れ。古いキャッシュで代用したときのログは出さない（WARN はクライアントで 1 回）。最終検証で design のシグネチャを合わせる（3.2）
 - 予報のキャッシュの保存は失敗の記録を消さない（フェイクと同じ意味）。5.1 のアダプタもこれに合わせる（3.2）
+- `TideStationRepository.findAll()` は `Optional<List<TideStation>>`（空なら DB の失敗、`Optional.of(List.of())` は空のマスタ）。`findByCode` は区別しない（指定の地点はマスタになくても使うため）。5.2 のアダプタはこの形で作る。`TideTableSource(fetcher, cache, stations, settings, clock)`・`get(location, @Nullable stationCode, from, to)`。fetchedAt は使えた年の最も古い時刻、理由は最初に得られなかった年のもの（3.3）
+- 潮位表の形式の誤り（解析の失敗・別の年の本文）はアダプタでは見つけられないので、`TideTableSource` で MALFORMED_RESPONSE として失敗を記録し、SLF4J の WARN を 1 回出す。最終検証で design の「出力 port」の `findAll` と、error-handling.md の「外部ソースの障害は出力アダプタで WARN」の例外を同期する（3.3）

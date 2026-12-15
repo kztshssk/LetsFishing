@@ -274,13 +274,15 @@ class OutputPortsTest {
     }
 
     @Test
-    void 観測地点マスタのフェイクは全件と地点記号で読み出せDBの失敗ではなしを返す() {
+    void 観測地点マスタのフェイクは全件と地点記号で読み出せDBの失敗ではなしを返し空のマスタと区別できる() {
         TideStation mera = TideStation.ofDegreesMinutes("MR", "布良", 34, 55, 139, 50);
         TideStation tokyo = TideStation.ofDegreesMinutes("TK", "東京", 35, 39, 139, 46);
         InMemoryTideStationRepository fake = new InMemoryTideStationRepository().with(mera, tokyo);
         TideStationRepository repository = fake;
 
-        assertThat(repository.findAll()).containsExactly(mera, tokyo);
+        assertThat(repository.findAll())
+                .hasValueSatisfying(all -> assertThat(all).containsExactly(mera, tokyo));
+        assertThat(new InMemoryTideStationRepository().findAll()).contains(List.of());
         assertThat(repository.findByCode("MR")).contains(mera);
         assertThat(repository.findByCode("XX")).isEmpty();
 
