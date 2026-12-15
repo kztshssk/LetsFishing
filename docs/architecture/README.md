@@ -11,6 +11,7 @@
 | [エラー処理の流れ](error-handling.md) | 失敗の分類と、層ごとの変換 | error-handling.md |
 | [生成した図（`generated/`）](generated/) | 実装から生成したモジュール間の依存の図と、モジュールごとの Canvas | コード（Spring Modulith の `Documenter`、ADR-0018） |
 | [データモデル（ER 図）](data-model.md) | モジュールごとのテーブルと、テーブルどうしの関係 | architecture.md、spot-registry の design と V1 のマイグレーション |
+| [条件データの形式](conditions-data-format.md) | conditions が返す条件データの読み方（月齢と潮回りの対応表） | marine-conditions の design と research |
 
 ## まだない図
 

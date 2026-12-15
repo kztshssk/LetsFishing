@@ -43,7 +43,7 @@
   - _Depends: 1.3_
   - _Requirements: 4.4, 4.6, 5.4_
 
-- [ ] 2.3 (P) 日の出・日の入り、月齢、潮回りを求める
+- [x] 2.3 (P) 日の出・日の入り、月齢、潮回りを求める
   - commons-suncalc で、指定座標・日付の日の出・日の入り（算出できなければ値なし）と、その日の正午の直前の朔からの月齢を求める
   - 月齢と潮回りの対応表を 1 か所に持ち、同じ表を `docs/architecture/conditions-data-format.md` の潮回りの節として公開する
   - 東京の既知の日の出・日の入りとの差が 2 分以内、既知の朔の日の月齢が 0〜1、月齢 0〜29.9 の全区間で潮回りが文書の表と一致することを単体テストで確かめられる
@@ -152,3 +152,4 @@
 - conditions の公開型 19 個は名前付きインターフェース `conditions::query` に入れた。spot-comparison は `allowedDependencies` に `"conditions::query"` を書く。名前なしのインターフェースも公開されたまま残る。最終検証で design.md「境界の約束」に `conditions::query` を記す（1.4）
 - 「3 日後」の上限は `ConditionsQueryRule.MAX_DAYS_AHEAD`（パッケージ内）にある。2.5 の `ForecastWindow` はこれを参照し、値を二重に持たない（2.1）
 - `TideExtremaEstimator.estimate(LocalDate firstDate, List<@Nullable Double>)` は系列の両端を極値にしない。2.6 は 1 日ずつでなく期間全体の系列を 1 回で渡す（日の境目の満干を落とさないため）。1 日 4 回を超えたら遅い時刻を除く。最終検証で design のシグネチャを実装に合わせる（2.2）
+- `TidePhaseTableTest` は `docs/architecture/conditions-data-format.md` の「## 潮回り」の節の表（`| 0, 1, 2 | 大潮 |` の形）を読んで照合する。6.2 で文書に節を足すときは、この見出しと表の形を保つ（2.3）
