@@ -35,7 +35,7 @@
   - _Boundary: ConditionsQueryRule_
   - _Requirements: 1.3, 1.4, 1.5, 1.6_
 
-- [ ] 2.2 (P) 潮位表の解析と満干の推定を作る
+- [x] 2.2 (P) 潮位表の解析と満干の推定を作る
   - 固定長のテキストを列の位置で切り出し、日ごとの毎時潮位 24 個と満干（最大 4 組、空き枠を除く）にする。形式の誤りは例外にする
   - 毎時の潮位の系列から、極大・極小で満干を推定する
   - 1.3 の実データの見本で解析結果が一覧の値と一致し、空き枠が含まれないこと、正弦波の系列で満干が推定されることを単体テストで確かめられる
@@ -151,3 +151,4 @@
 - 外部データの見本（`src/test/resources/conditions/`）には `null` がない。値なしの扱いは 4.1・4.2 のテストの中で作る応答で確かめる。潮位表は ASCII・136 文字の固定長、空き枠は時刻 9999・潮位 999（1.3）
 - conditions の公開型 19 個は名前付きインターフェース `conditions::query` に入れた。spot-comparison は `allowedDependencies` に `"conditions::query"` を書く。名前なしのインターフェースも公開されたまま残る。最終検証で design.md「境界の約束」に `conditions::query` を記す（1.4）
 - 「3 日後」の上限は `ConditionsQueryRule.MAX_DAYS_AHEAD`（パッケージ内）にある。2.5 の `ForecastWindow` はこれを参照し、値を二重に持たない（2.1）
+- `TideExtremaEstimator.estimate(LocalDate firstDate, List<@Nullable Double>)` は系列の両端を極値にしない。2.6 は 1 日ずつでなく期間全体の系列を 1 回で渡す（日の境目の満干を落とさないため）。1 日 4 回を超えたら遅い時刻を除く。最終検証で design のシグネチャを実装に合わせる（2.2）
