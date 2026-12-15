@@ -50,7 +50,7 @@
   - _Boundary: SunMoonCalculator, TidePhaseTable_
   - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5_
 
-- [ ] 2.4 (P) 距離の計算と最寄りの観測地点の選択を作る
+- [x] 2.4 (P) 距離の計算と最寄りの観測地点の選択を作る
   - 2 点間の大圏距離（km）と、上限距離つきの最寄りの観測地点の選択を作る。観測地点は度・分から度に換算した座標を持つ
   - 既知の 2 点の距離、上限 50 km の境界、度分の換算（45°24′ → 45.4）を単体テストで確かめられる
   - _Boundary: GeoDistance, NearestStationSelector, TideStation_
@@ -153,3 +153,4 @@
 - 「3 日後」の上限は `ConditionsQueryRule.MAX_DAYS_AHEAD`（パッケージ内）にある。2.5 の `ForecastWindow` はこれを参照し、値を二重に持たない（2.1）
 - `TideExtremaEstimator.estimate(LocalDate firstDate, List<@Nullable Double>)` は系列の両端を極値にしない。2.6 は 1 日ずつでなく期間全体の系列を 1 回で渡す（日の境目の満干を落とさないため）。1 日 4 回を超えたら遅い時刻を除く。最終検証で design のシグネチャを実装に合わせる（2.2）
 - `TidePhaseTableTest` は `docs/architecture/conditions-data-format.md` の「## 潮回り」の節の表（`| 0, 1, 2 | 大潮 |` の形）を読んで照合する。6.2 で文書に節を足すときは、この見出しと表の形を保つ（2.3）
+- 距離は `GeoDistance.distanceKm`（球、R=6371 km）を使う。2.6 の WaveGrid の距離もこれで求める。最寄りの観測地点は上限ちょうどを含み、同じ距離なら地点記号の昇順。指定の地点に名称・座標・距離を付けるのは `TideStation.toRef`（3.3）（2.4）
