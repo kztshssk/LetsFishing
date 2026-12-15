@@ -28,7 +28,7 @@
   - 列挙の値と潮回りの日本語の表記、業務例外のエラーコードを単体テストで確かめられる
   - _Requirements: 1.1, 1.2, 2.3, 3.4, 10.1, 10.2, 10.3_
 
-- [ ] 2. ドメイン
+- [x] 2. ドメイン
 - [x] 2.1 (P) 要求の検証を作る
   - 期間の順序、今日〜3 日後の範囲、日本周辺の範囲、地点コードの形式を、design の順序とエラーコードで検証する。今日は引数で受け取る
   - 境界（今日・3 日後、昨日・4 日後、緯度経度の両端、`AB`・`A1` と `ab`・`A`・`ABC`）を単体テストで確かめられる
@@ -62,7 +62,7 @@
   - _Boundary: WeatherSeries, MarineSeries, ForecastWindow, ForecastKey, ForecastKind_
   - _Requirements: 7.1_
 
-- [ ] 2.6 結果の組み立てを作る
+- [x] 2.6 結果の組み立てを作る
   - 期間内の各日 0〜23 時の時刻の軸に、気象・波・潮位の値を並べ、系列にない時刻は値なしにする
   - design の「潮汐の決め方」で潮位のソースを決め（全日そろうときだけ気象庁、そうでなければ代替、どちらもなければ欠損）、基準面・観測地点・選ばれ方・理由を付ける。代替のときは満干を推定し、その印を付ける
   - 格子点の距離で遠方の警告を立て、ソースごとの取得状態と、使ったソースだけの出典を付ける
@@ -155,3 +155,6 @@
 - `TidePhaseTableTest` は `docs/architecture/conditions-data-format.md` の「## 潮回り」の節の表（`| 0, 1, 2 | 大潮 |` の形）を読んで照合する。6.2 で文書に節を足すときは、この見出しと表の形を保つ（2.3）
 - 距離は `GeoDistance.distanceKm`（球、R=6371 km）を使う。2.6 の WaveGrid の距離もこれで求める。最寄りの観測地点は上限ちょうどを含み、同じ距離なら地点記号の昇順。指定の地点に名称・座標・距離を付けるのは `TideStation.toRef`（3.3）（2.4）
 - design の `CachedForecastSource.get(ForecastWindow)` は要求の期間を受け取らず、「保存した 4 日分が要求の期間をすべて含むか」「一部だけ含む古い結果は含まれる日だけ使う」を判定できない。3.1 で get に要求の期間（from, to）を足し、判定には `ForecastWindow.covers(from, to)` を使う。前日に保存した窓でも covers は真になりうるので、3.2 で covers で判定するか windowStart == 今日で判定するかを決める。最終検証で design を実装に合わせる（2.5）
+- domain は application に依存できないので、組み立ての入力型は domain の `ConditionsAssembler.Forecast<T>(series, status)` と `ConditionsAssembler.TideTables(station, selection, years, unavailableReason, fetchedAt)` にした。3.1 では application に同じ型を二重に作らず、`CachedForecastSource`・`TideTableSource` はこれらを返す（必要なら design の名前 `SourcedSeries`・`TideTableResult` で domain の独立したファイルに出す）。最終検証で design の型の置き場所を直す（2.6）
+- 警告距離は `new ConditionsAssembler(settings.waveGridWarningDistanceKm())` で渡す。日の出入り・月齢・潮回りは assembler の中で計算するので、3.4 の Service では計算しない。出典は `SourceAttributions.ALL` を 3.4 の `attributions()` で使う（2.6）
+- 代替の潮位は m × 100 を 0.1 cm に丸める。満干の推定には期間の前後 1 日も含めて渡す。FALLBACK の取得時刻と古さは海洋予報から取る。理由がなければ、地点なしは NO_STATION_NEARBY、地点ありは INCOMPLETE_TABLE。0.1 cm の丸めは 6.2 の形式の文書に書く（2.6）
