@@ -42,6 +42,6 @@
 
 <!-- 次の見出しと各行の "Dependencies:" は /kiro-spec-batch が読み取るため英語のまま残す -->
 ## Specs (dependency order)
-- [ ] spot-registry -- 候補釣り場の登録・編集・削除（地図で位置指定、種別、海側の方位、メモ）。Dependencies: none
-- [ ] marine-conditions -- 座標と期間を指定して、時間別の風・波・天気・潮汐・日の出入り・潮回りを取得・正規化・キャッシュする。Dependencies: spot-registry（core 基盤のみ。純粋ロジック・パーサ・クライアントは並行実装可）
+- [x] spot-registry -- 候補釣り場の登録・編集・削除（地図で位置指定、種別、海側の方位、メモ）。Dependencies: none
+- [x] marine-conditions -- 座標と期間を指定して、時間別の風・波・天気・潮汐・日の出入り・潮回りを取得・正規化・キャッシュする。Dependencies: spot-registry（core 基盤のみ。純粋ロジック・パーサ・クライアントは並行実装可）
 - [ ] spot-comparison -- 候補地×日時の比較一覧と参考スコアの表示。Dependencies: spot-registry, marine-conditions

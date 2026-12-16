@@ -1,6 +1,6 @@
 # 技術スタック
 
-> 2026-12-14 時点で spot-registry（`core` と `spots`）を実装済み。版は Gradle のビルドスクリプトを正本とし、ここには判断に影響するものだけを書く。
+> 2026-12-16 時点で spot-registry（`core` と `spots`）と marine-conditions（`conditions`）を実装済み。版は Gradle のビルドスクリプトを正本とし、ここには判断に影響するものだけを書く。
 > 判断の理由・比較した案・見直す条件は ADR を正本とする（[ADR-0002](../../docs/adr/0002-server-side-rendering.md)、[ADR-0003](../../docs/adr/0003-java-spring-boot.md)、[ADR-0006](../../docs/adr/0006-server-side-fetch-and-db-cache.md)、[ADR-0007](../../docs/adr/0007-tide-source-separation.md)、[ADR-0010](../../docs/adr/0010-ecs-fargate.md)、[ADR-0011](../../docs/adr/0011-rds-postgresql-single-az.md)、[ADR-0015](../../docs/adr/0015-no-authentication.md)、[ADR-0017](../../docs/adr/0017-playwright-e2e-for-map-ui.md)）。判断を変えるときは、先に ADR を書いてからこのファイルを同期する。
 
 ## アーキテクチャ

@@ -108,7 +108,7 @@ import com.letsfishing.conditions.adapter.out.persistence.TideCacheRepository; /
 | `domain` と `application` が素の Java であること | ArchUnit で、Spring・JPA・HTTP クライアント・AWS SDK への依存を禁止する（上の例外を除く） |
 | 他モジュールを出力 port 経由で呼ぶこと | ArchUnit で、他モジュールの型への依存を `adapter/out/<他モジュール名>` にだけ許可する |
 
-- 新しいモジュールを追加するときは、`allowedDependencies` を必ず明示し（未宣言は `ModularityTest` で失敗する）、上の検査が通ることを確認する。他モジュールへの依存は名前付きインターフェース（例: `spots::query`）で宣言する
+- 新しいモジュールを追加するときは、`allowedDependencies` を必ず明示し（未宣言は `ModularityTest` で失敗する）、上の検査が通ることを確認する。他モジュールへの依存は名前付きインターフェース（例: `spots::query`、`conditions::query`）で宣言する
 - 他モジュールの型を参照してよいのは `adapter/out/<他モジュール名>` だけで、`config` からも参照しない（組み立ては出力 port の型で行う）
 - 検査のテストは `core` の spec（spot-registry）で最初に用意し、以降のモジュールはそれに乗る
 - モジュール構成の図は手書きせず、Spring Modulith の `Documenter` で `docs/architecture/generated/` に生成する（`./gradlew architectureDocs`）。モジュールや依存を変えたら、生成し直して同じ変更でコミットする

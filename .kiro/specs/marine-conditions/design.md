@@ -25,7 +25,7 @@
 
 ### この spec が持つもの
 - **`conditions` モジュール**: 外部ソースからの取得と正規化、キャッシュ、観測地点マスタ、潮位表の解析、日の出・日の入りと潮回りの算出、結果の組み立て
-- **公開 API**: `MarineConditionsUseCase`、受け渡し用の `ConditionsQuery`、`MarineConditions` とそれを構成する `record`・列挙、`InvalidConditionsQueryException`
+- **公開 API**: `MarineConditionsUseCase`、受け渡し用の `ConditionsQuery`、`MarineConditions` とそれを構成する `record`・列挙、`InvalidConditionsQueryException`。他のモジュールには名前付きインターフェース `conditions::query` で渡す（`@NamedInterface("query")`。名前なしのインターフェースも公開されたまま残る）
 - **保存領域**: `forecast_cache`、`tide_table_cache`、`tide_station` の 3 つの表とマイグレーション（V2、V3）
 - **設定**: `letsfishing.conditions.*`（保存期間、許容期間、警告距離、選択上限距離、控える期間、時間切れ、接続先 URL）
 - **人向けの文書**: 条件データの形式と潮回りの対応表（`docs/architecture/conditions-data-format.md`）
@@ -93,8 +93,8 @@ graph TB
     Service --> Rules
     Service --> ForecastSrc
     Service --> TideSrc
-    Service --> Astro
     Service --> Assembler
+    Assembler --> Astro
     ForecastSrc --> Ports
     TideSrc --> Ports
     TideSrc --> Parser
@@ -121,7 +121,7 @@ graph TB
 |---|---|---|---|
 | サーバー | Java 25、Spring Boot 4.1.x、Spring Modulith 2.1.x | ユースケース、モジュールの境界 | spot-registry と同じ |
 | 外部 API | Spring の `RestClient`（JDK の `HttpClient`） | 3 つの外部ソースの取得 | 接続と読み取りの時間切れを設定する |
-| 天文計算 | commons-suncalc 3.x | 日の出・日の入り、月の位相（朔の時刻） | 新しい依存（tech.md に追記する） |
+| 天文計算 | commons-suncalc 3.11 | 日の出・日の入り、月の位相（朔の時刻） | 新しい依存（tech.md に追記する） |
 | データ | PostgreSQL 17、Spring Data JPA、Flyway | キャッシュと観測地点マスタ | 予報の系列は JSON の文字列で保存する |
 | テスト | JUnit、AssertJ、`MockRestServiceServer`、Testcontainers | 単体、外部 API のアダプタ、永続化 | テストからネットワークに出ない |
 
@@ -170,17 +170,17 @@ conditions/
 │   ├── TideStation.java               # 観測地点マスタの 1 件
 │   ├── SunMoonCalculator.java         # 日の出・日の入り、月齢（commons-suncalc）
 │   ├── TidePhaseTable.java            # 月齢と潮回りの対応表
-│   ├── ConditionsAssembler.java       # 系列・潮汐・天文の値を MarineConditions に組み立てる
+│   ├── ConditionsAssembler.java       # 系列・潮汐を MarineConditions に組み立てる（天文の値もここで求める）
+│   ├── SourcedSeries.java             # 系列と取得状態の組（domain は application に依存できないので domain に置く）
+│   ├── TideTableResult.java           # 潮汐の材料（地点、選ばれ方、年ごとの解析結果、使えない理由、取得時刻）
 │   └── SourceAttributions.java        # 出典の定数（Open-Meteo、気象庁）
 ├── application/
 │   ├── MarineConditionsService.java   # 入力 port の実装。並行取得と組み立て
 │   ├── CachedForecastSource.java      # 予報の取得の方針（保存期間、控える期間、許容期間）
 │   ├── TideTableSource.java           # 潮位表の取得の方針（年ごとに 1 回、掲載なしの記録）
 │   ├── FetchResult.java               # 取得できた / できなかった（sealed interface）
-│   ├── SourcedSeries.java             # 系列と取得状態の組
 │   ├── CachedForecast.java            # 保存した予報（系列、初日、取得時刻、失敗の記録）
 │   ├── CachedTideTable.java           # 保存した潮位表（本文・掲載なし・失敗と時刻）
-│   ├── TideTableResult.java           # 潮汐の材料（地点、選ばれ方、年ごとの解析結果、使えない理由、取得時刻）
 │   ├── ConditionsSettings.java        # ユースケースが使う設定値（record）
 │   ├── WeatherForecastFetcher.java    # 出力 port: 気象予報の取得
 │   ├── MarineForecastFetcher.java     # 出力 port: 海洋予報の取得
@@ -196,9 +196,12 @@ conditions/
 │       │   ├── OpenMeteoMarineClient.java   # MarineForecastFetcher の実装
 │       │   ├── OpenMeteoResponses.java      # 応答の JSON を受ける record
 │       │   ├── JmaTideTableClient.java      # TideTableFetcher の実装
+│       │   ├── ExternalCall.java            # 1 回の GET、計時、FetchResult への変換、ログを 1 回（想定内のステータスを値にする expectedStatus を差し込める）
+│       │   ├── OpenMeteoParsing.java        # Open-Meteo の応答の検証（必須の項目、配列の長さ、時刻）と座標の文字列化
 │       │   └── ExternalFailures.java        # 技術の例外と HTTP ステータスを SourceProblem に変える
 │       └── persistence/
 │           ├── package-info.java      # @SecondaryAdapter
+│           ├── PersistenceFailures.java     # DB の失敗のログの詳細（例外の型の名前だけ）
 │           ├── ForecastCacheJpaEntity.java / ForecastCacheJpaRepository.java / ForecastCacheAdapter.java
 │           ├── TideTableCacheJpaEntity.java / TideTableCacheJpaRepository.java / TideTableCacheAdapter.java
 │           ├── TideStationJpaEntity.java / TideStationJpaRepository.java / TideStationAdapter.java
@@ -214,7 +217,10 @@ src/main/resources/db/migration/
 src/test/java/com/letsfishing/conditions/
 ├── domain/        # 各ドメインの部品の単体テスト
 ├── application/   # MarineConditionsServiceTest、CachedForecastSourceTest、TideTableSourceTest（出力 port のフェイク）
-└── adapter/out/   # 外部 API（MockRestServiceServer）、永続化（Testcontainers）
+├── adapter/out/   # 外部 API（MockRestServiceServer）、永続化（Testcontainers）
+├── config/        # ConditionsPropertiesTest（起動時の検証）、ConditionsRestClientTest（時間切れの実測）
+├── ConditionsApplicationIntegrationTest.java  # アプリ全体の起動（外部 API はループバックの HTTP サーバー）
+└── ConditionsDataFormatDocumentTest.java      # 公開 API の型・項目・列挙値が形式の文書に現れる
 src/test/resources/conditions/        # 実データの断片のフィクスチャ（Open-Meteo の JSON、潮位表のテキスト）
 
 docs/architecture/conditions-data-format.md  # 人向け: 条件データの形式、単位、値なし、潮回りの対応表
@@ -247,18 +253,19 @@ sequenceDiagram
         R-->>C: InvalidConditionsQueryException
     end
     par 気象
-        S->>F: weather(window)
+        S->>F: weatherSource.get(window, from, to)
     and 海洋
-        S->>F: marine(window)
+        S->>F: marineSource.get(window, from, to)
     and 潮位表
-        S->>T: tide(station, years)
+        S->>T: get(location, stationCode, from, to)
     end
-    S->>A: assemble(query, weather, marine, tide, sun and moon)
+    S->>A: assemble(query, weather, marine, tide)
     A-->>C: MarineConditions
 ```
 
 - 3 つの取得は仮想スレッドで並行に行い、どれかが失敗しても他を待って結果を組み立てる（要件 8.2）
-- 日の出・日の入りと月齢は外部ソースに依存しない計算なので、取得の成否にかかわらず結果に入る（要件 6.5、8.4）
+- `window` は Service が今日から作る取得の 4 日分（`ForecastWindow.startingOn(location, today)`）。`from`・`to` は要求の期間
+- 日の出・日の入りと月齢は外部ソースに依存しない計算なので、`ConditionsAssembler` の中で求め、取得の成否にかかわらず結果に入る（要件 6.5、8.4）
 
 ### 予報の取得の方針（CachedForecastSource）
 
@@ -276,8 +283,10 @@ flowchart TB
     Stale -->|いいえ| Missing[値なし MISSING]
 ```
 
-- 「保存結果がある」は、保存した 4 日分が要求の期間をすべて含む場合に限る（日付が変われば取り直しになる）
-- 許容期間内の古い保存結果が要求の期間の一部しか含まない（前日に保存した 4 日分など）ときは、含まれる日の値だけを使い、残りの時刻は値なしにする。取得状態は `OK`・`stale = true`
+- 「保存結果がある」は、保存した 4 日分が要求の期間をすべて含む場合に限る（`ForecastWindow.covers(from, to)` で判定する）。前日に保存した 4 日分でも、保存期間内で要求の期間を含めば使う。日付が変わって要求の最終日を含まなくなれば取り直しになる
+- 許容期間内の古い保存結果が要求の期間の一部しか含まない（前日に保存した 4 日分など）ときは、含まれる日の値だけを使い、残りの時刻は値なしにする。要求の期間と 1 日も重ならなければ `MISSING`
+- 古い保存結果を使うとき（控える期間内、または取得の失敗の後）は、保存期間内の保存結果でも常に `OK`・`stale = true`
+- 各期間は「今 < 基準の時刻 + 期間」で判定し、ちょうど期間に達した時点で期間切れとする
 - 保存期間（既定 2 時間、1〜3 時間）、許容期間（既定 12 時間）、控える期間（既定 5 分）は設定値（要件 7.2、7.6）
 
 ### 潮汐の決め方
@@ -298,7 +307,7 @@ flowchart TB
 ```
 
 - 気象庁の潮位を使うのは、期間内の全日がそろうときだけ。一部の日だけそろう場合も代替にし、1 つの結果の中で混ぜない（要件 5.3）
-- 期間が年をまたぐときは、2 年分の潮位表を使う
+- 期間が年をまたぐときは、2 年分の潮位表を使う（1 つの取得の中で年ごとに順に取得する）
 
 ## 要件のトレーサビリティ
 
@@ -529,7 +538,7 @@ public final class InvalidConditionsQueryException extends BusinessException {
   - 各行を列の位置で切り出す（空白で分割しない）: 毎時潮位 `[0,72)` を 3 文字ずつ 24 個、年月日 `[72,78)`、地点記号 `[78,80)`、満潮 `[80,108)`・干潮 `[108,136)` を 7 文字（時刻 4 ＋潮位 3）ずつ 4 組
   - 満干の時刻が `9999` または潮位が `999` の組は空き枠として除く（4.6）。毎時潮位に `999` があれば、その日を不完全とする
   - 行が 136 文字でない、数値でない、地点記号が違う、などは形式の誤りとして `IllegalArgumentException`（呼び出し側が `MALFORMED_RESPONSE` にする）
-- `TideExtremaEstimator.estimate(List<hourly tideCm>) → highs, lows`: 前後の時刻より高い（低い）時刻を極大（極小）とする。平らな区間は最初の時刻を採る。1 日最大 4 回
+- `TideExtremaEstimator.estimate(LocalDate firstDate, List<@Nullable Double> hourlyTideCm) → Extrema(highs, lows)`: `firstDate` の 0 時から始まる毎時の系列を受け取り、前後の時刻より高い（低い）時刻を極大（極小）とする。平らな区間は最初の時刻を採る。系列の両端と、前後に値なしがある時刻は極値にしない。1 日最大 4 回で、超えたら遅い時刻を除く。日の境目の満干を落とさないよう、呼び出し側は期間全体の系列を 1 回で渡す
 
 #### SunMoonCalculator と TidePhaseTable
 
@@ -549,8 +558,11 @@ public final class InvalidConditionsQueryException extends BusinessException {
 | 役割 | 取得した系列・潮位表・天文の値から、要求の期間の結果を組み立てる |
 | 要件 | 1.1、1.2、3.2、3.3、5.1〜5.5、8.1、8.4、9.1〜9.3 |
 
+- `new ConditionsAssembler(waveGridWarningDistanceKm)`、`assemble(ConditionsQuery, SourcedSeries<WeatherSeries>, SourcedSeries<MarineSeries>, TideTableResult) → MarineConditions`
 - 時刻の軸は、期間内の各日の 0〜23 時（Asia/Tokyo）。系列にない時刻の値は `null`
-- 潮汐の決定は「潮汐の決め方」のとおり。代替の潮位は `sea_level_height_msl`（m）× 100 を cm にする
+- 日の出・日の入り、月齢、潮回りは `SunMoonCalculator` と `TidePhaseTable` でここで求める（Service は求めない）
+- 潮汐の決定は「潮汐の決め方」のとおり。代替の潮位は `sea_level_height_msl`（m）× 100 を cm にし、0.1 cm に丸める。代替の満干の推定には、系列にあれば期間の前後 1 日も含めて渡し、期間内の日だけに振り分ける
+- 代替（`FALLBACK`）のときの取得時刻と `stale` は海洋予報の取得状態から取り、問題の欄は潮位表を使えなかった理由にする。理由がなければ、地点がないときは `NO_STATION_NEARBY`、地点があるのに全日そろわないときは `INCOMPLETE_TABLE`
 - 出典: 気象か波が `OK` なら Open-Meteo、潮汐が `FALLBACK` でも Open-Meteo、潮汐が気象庁なら気象庁を含める
 - 波の格子点の距離が警告距離以上なら `farFromLocation = true`（3.3）
 
@@ -564,9 +576,13 @@ public final class InvalidConditionsQueryException extends BusinessException {
 | 要件 | 1.1、1.7、8.2、8.4、9.4 |
 
 **責務と制約**
-- `Clock` から今日（Asia/Tokyo）を求め、`ConditionsQueryRule` で検証する
+- `new MarineConditionsService(CachedForecastSource<WeatherSeries>, CachedForecastSource<MarineSeries>, TideTableSource, ConditionsSettings, Clock)`
+- `Clock` から今日（Asia/Tokyo）を 1 回だけ求め、`ConditionsQueryRule` で検証する。天文の値は求めない（`ConditionsAssembler` が求める）
 - 気象・海洋・潮位表の取得を、要求ごとに作る仮想スレッドの `ExecutorService` で並行に行い、`try-with-resources` で閉じる
 - トランザクションを持たない（キャッシュの読み書きはアダプタの中で短く完結する）
+- 取得の方針が投げた想定外の例外（バグ）は欠損にせず、そのまま上げる（ERROR は共通のハンドラで 1 回出す）
+- 呼び出し元のログの文脈（MDC の `requestId`）を取得の仮想スレッドに引き継ぐ（取得のスレッドで出る WARN にも同じ ID を付けるため）
+- 待ち時間の上限は持たず、外部 API のクライアントの時間切れ（1 回の呼び出しにつき `http-timeout`）に任せる
 - **DB 接続の使い方**: 並行に動く3つの取得は、それぞれ「キャッシュの読み出し（短いトランザクション）→ 外部の呼び出し（接続を持たない）→ 書き込み（短いトランザクション）」の順で進む。外部の呼び出しの間は DB の接続を持たないので、1 件の要求が同時に使う接続は最大 3 で、使う時間はミリ秒単位に限られる。接続プールの大きさ（Hikari の既定 10）は変えない
 - Spring の注釈を付けず、`config` で `@Bean` として生成する
 
@@ -580,15 +596,18 @@ public final class InvalidConditionsQueryException extends BusinessException {
 ```java
 package com.letsfishing.conditions.application;
 
-/** T は WeatherSeries か MarineSeries。 */
+/** T は WeatherSeries か MarineSeries。ForecastCache が種類ごとに find・save を持つので、種類ごとのファクトリで作る。 */
 public final class CachedForecastSource<T> {
-    public CachedForecastSource(ForecastKind kind, Function<ForecastWindow, FetchResult<T>> fetcher,
-                                ForecastCache cache, ConditionsSettings settings, Clock clock);
+    public static CachedForecastSource<WeatherSeries> weather(
+            WeatherForecastFetcher fetcher, ForecastCache cache, ConditionsSettings settings, Clock clock);
+    public static CachedForecastSource<MarineSeries> marine(
+            MarineForecastFetcher fetcher, ForecastCache cache, ConditionsSettings settings, Clock clock);
 
-    /** 要求の期間をまかなえる系列と取得状態を返す。値がなければ series は null。 */
-    SourcedSeries<T> get(ForecastWindow window);
+    /** window（取得する 4 日分）の保存結果か取得結果のうち、要求の期間 from〜to をまかなえる系列と取得状態を返す。値がなければ series は null。 */
+    public SourcedSeries<T> get(ForecastWindow window, LocalDate from, LocalDate to);
 }
 
+// domain に置く（ConditionsAssembler の入力のため）
 public record SourcedSeries<T>(@Nullable T series, SourceStatus status) {}
 
 public sealed interface FetchResult<T> {
@@ -597,7 +616,9 @@ public sealed interface FetchResult<T> {
 }
 ```
 
-- 方針は「予報の取得の方針」の図のとおり。`fetchedAt` は保存結果の取得時刻、`stale` は保存期間切れの保存結果を使ったとき `true`
+- 方針は「予報の取得の方針」の図のとおり。`fetchedAt` は保存結果の取得時刻、`stale` は古い保存結果で代用したとき `true`（保存期間切れのとき、または期間の一部しか含まない保存結果を使ったとき）
+- 失敗の後に次に問い合わせてよい時刻は「今 + max(控える期間, 429 の `Retry-After`)」
+- ログは出さない（外部の失敗の WARN はクライアントで 1 回出す）
 
 #### TideTableSource
 
@@ -606,10 +627,12 @@ public sealed interface FetchResult<T> {
 | 役割 | 観測地点を決め、必要な年の潮位表を保存結果か外部から得る |
 | 要件 | 4.1、4.2、4.3、4.4、7.4、7.5 |
 
-- 地点の決定: 指定があればそれ（マスタにあれば名称・座標・距離も付ける）。なければ `NearestStationSelector`（上限 50 km）
-- 年ごと: 保存済みならそれを使う。掲載なしの記録が 24 時間以内なら問い合わせない（`NOT_PUBLISHED`）。失敗の直後で控える期間内なら問い合わせない（`BACKING_OFF`）
+- `new TideTableSource(TideTableFetcher, TideTableCache, TideStationRepository, ConditionsSettings, Clock)`、`get(Coordinates location, @Nullable String stationCode, LocalDate from, LocalDate to) → TideTableResult`
+- 地点の決定: 指定があればそれ（マスタにあれば `TideStation.toRef` で名称・座標・距離も付ける。マスタにない・読めないときは地点記号だけで使う）。なければ `NearestStationSelector`（上限 50 km、ちょうどを含む、同じ距離なら地点記号の昇順）。上限内に地点がなければ `NO_STATION_NEARBY`、マスタを読めなければ `UPSTREAM_ERROR`
+- 年ごと: 保存済みならそれを使う。掲載なしの記録が 24 時間以内なら問い合わせない（`NOT_PUBLISHED`）。失敗の直後で控える期間内なら問い合わせない（`BACKING_OFF`。潮位表の 429 の `Retry-After` は使わない）
 - 取得した 404 は掲載なしとして記録する。その他の失敗は失敗時刻を記録する
-- 戻り値は `TideTableResult`（地点の情報、選ばれ方、解析した年ごとの `TideTableYear`、使えない理由、取得時刻）
+- 解析の失敗と、要求と違う年の本文は `MALFORMED_RESPONSE` として失敗を記録し、本文は保存しない。この誤りは外部 API のクライアントでは見つけられないので、ここで WARN を 1 回出す。保存済みの本文が読めなければ WARN を出して取り直す
+- 戻り値は `TideTableResult`（地点の情報、選ばれ方、解析した年ごとの `TideTableYear`、使えない理由、取得時刻）。取得時刻は使えた年の中で最も古い時刻、理由は最初に得られなかった年のもの。片方の年が得られなくても、得られた年は含める
 
 #### 出力 port
 
@@ -657,7 +680,9 @@ public interface TideTableCache {
 
 @SecondaryPort
 public interface TideStationRepository {
-    List<TideStation> findAll();
+    /** DB の失敗なら空の Optional。マスタが空なら Optional.of(List.of())。 */
+    Optional<List<TideStation>> findAll();
+    /** マスタにない場合も DB の失敗の場合も空（指定の地点はどちらでも地点記号だけで使うため区別しない）。 */
     Optional<TideStation> findByCode(String code);
 }
 ```
@@ -677,10 +702,13 @@ public interface TideStationRepository {
 | OpenMeteoMarineClient | `GET {marine-base-url}/v1/marine?latitude&longitude&hourly=wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_direction,swell_wave_period,sea_level_height_msl&timezone=Asia/Tokyo&start_date&end_date` | 時刻ごとの値と、応答の `latitude`・`longitude`（格子点） |
 | JmaTideTableClient | `GET {jma-base-url}/kaiyou/data/db/tide/suisan/txt/{year}/{code}.txt` | テキスト（200）、掲載なし（404） |
 
-- 失敗の分類（`ExternalFailures`）: 時間切れ → `TIMEOUT`、429 → `RATE_LIMITED`（`Retry-After` があれば渡す）、その他の 4xx・5xx・接続の失敗 → `UPSTREAM_ERROR`、JSON の解析の失敗・必須の項目がない・配列の長さが合わない・時刻が読めない → `MALFORMED_RESPONSE`（8.5）
-- 失敗のたびに WARN を 1 回出す（ソース名、理由、HTTP ステータス、かかった時間、座標と期間）。成功は INFO（件数と時間）
-- 時間切れは `ConditionsConfig` で `RestClient` の接続と読み取りに設定する（既定 10 秒、8.3）。リトライはしない（ADR-0009）
-- 接続先 URL は設定値にし、テストでは `MockRestServiceServer` に差し替える（10.4）
+- 失敗の分類（`ExternalFailures`）: 時間切れ → `TIMEOUT`、429 → `RATE_LIMITED`（`Retry-After` があれば渡す）、その他の 4xx・5xx・接続の失敗 → `UPSTREAM_ERROR`、JSON の解析の失敗・必須の項目がない・配列の長さが合わない・時刻が読めない・格子点の座標がないか範囲外・本文が空 → `MALFORMED_RESPONSE`（8.5）
+- 本文の受け取りの途中で時間切れになると IOException になるので、要求の開始から `http-timeout` 以上たってからの失敗も `TIMEOUT` にする
+- 海洋予報の全時刻が値なしの応答は、形式が正しければ取得できたもの（格子点と全項目 `null` の系列）として扱う（3.4）
+- 潮位表の 404 は `ExternalCall` に差し込む `expectedStatus` で掲載なしの値に変える（INFO）。気象・海洋の 404 は `UPSTREAM_ERROR`
+- 失敗のたびに WARN を 1 回出す（ソース名、理由、HTTP ステータス、かかった時間、座標と期間。潮位表は地点記号と年）。成功は INFO（件数と時間）。応答の本文は出さない
+- 時間切れは `ConditionsConfig` で `RestClient`（Bean 名 `conditionsRestClient`）の接続と読み取りに同じ値を設定する（既定 10 秒、8.3）。Spring 7 の `JdkClientHttpRequest` は 1 つのタイマーで数えるので、接続から本文の受け取りまで含めて 1 回の呼び出しが `http-timeout` で打ち切られる（research.md）。リトライはしない（ADR-0009）
+- 接続先 URL は設定値にし、クライアントのテストでは `MockRestServiceServer` に差し替える（10.4）
 
 #### 永続化アダプタ
 
@@ -689,10 +717,11 @@ public interface TideStationRepository {
 | 役割 | 予報と潮位表のキャッシュ、観測地点マスタの読み書き |
 | 要件 | 4.7、7.4、7.5、7.7 |
 
-- 予報の系列は `SeriesJson`（Jackson）で JSON の文字列にして保存する。読めない JSON（形の変更など）は「保存結果なし」として扱い、取り直す
-- 書き込みは主キーで上書きする（同じ地点を同時に取得したときは後勝ち）
-- `TideStationAdapter` は表を毎回読む（約 200 件。運用者の更新がすぐ反映される）
-- **DB の失敗で要求全体を失敗させない**: キャッシュは作り直せるデータなので、キャッシュと観測地点マスタのアダプタは `DataAccessException` を捕まえて WARN を1回出し、出力 port の約束に変える（読み出し → 「なし」、書き込み → 何もしない）。出力 port の Javadoc にこの約束を書く（要件 8.2、8.4 の趣旨）
+- 予報の系列は `SeriesJson`（Jackson 3）で JSON の文字列にして保存する。読めない JSON（形の変更など）は「保存結果なし」として扱い、WARN を 1 回出して取り直す
+- `SeriesJson` は未知の項目・欠けた項目を読めないものにする（外部が返さなかった値なしと区別するため）。そのため系列の record に項目を足すと、デプロイの後に保存済みの予報は一度すべて取り直しになり、その間は古いデータでの代用もできない
+- 書き込みは PostgreSQL の upsert（`INSERT … ON CONFLICT DO UPDATE`）で主キーごとに上書きする（同じ地点を同時に取得したときは後勝ち）。予報は保存結果の 3 列と失敗の記録の 2 列を別々に上書きし、互いに消さない。潮位表は状態・時刻・本文の 3 列をまとめて上書きする
+- `TideStationAdapter` は表を毎回読む（2026 年版で 239 件。運用者の更新がすぐ反映される）
+- **DB の失敗で要求全体を失敗させない**: キャッシュは作り直せるデータなので、キャッシュと観測地点マスタのアダプタは `DataAccessException` と `TransactionException`（接続できないときの `CannotCreateTransactionException`）を捕まえて WARN を1回出し、出力 port の約束に変える（読み出し → 「なし」、書き込み → 何もしない）。ログには例外の型の名前だけを出す。出力 port の Javadoc にこの約束を書く（要件 8.2、8.4 の趣旨）
 - 観測地点マスタは、気象庁の一覧表の表記どおりの度・分の整数で保存し、アダプタで度に換算する（手作業の換算の誤りを避ける）
 
 ### config
@@ -771,11 +800,14 @@ steering の error-handling.md に従う。この機能に固有の点だけを�
 |---|---|---|---|
 | 期間・座標・地点コードの誤り（1.3〜1.6） | 業務ルールの違反 | `InvalidConditionsQueryException`（コードは上の表） | DEBUG |
 | 外部の時間切れ・429・5xx・接続の失敗（8.2、8.3） | 外部ソースの障害 | そのソースを `MISSING`（許容期間内の古い保存結果があれば `OK` で `stale`） | WARN（クライアントで1回） |
-| 想定外の形式（8.5） | 外部ソースの障害 | `MALFORMED_RESPONSE` で `MISSING` | WARN |
+| 想定外の形式（8.5） | 外部ソースの障害 | `MALFORMED_RESPONSE` で `MISSING` | WARN（JSON の形式はクライアント、潮位表の形式は `TideTableSource` で1回） |
 | 潮位表の掲載なし（404） | 外部ソースの障害（想定内） | 潮汐は代替（`NOT_PUBLISHED`） | INFO |
 | キャッシュの読み出しの失敗（DB の障害） | 劣化（キャッシュは作り直せるデータ） | 保存結果なしとして外部から取得する。控える期間・掲載なしの記録も読めないものとして扱う | WARN（キャッシュのアダプタで1回） |
 | キャッシュの書き込みの失敗（DB の障害） | 劣化 | 取得した値をそのまま使って結果を返す（次回また取得する） | WARN（キャッシュのアダプタで1回） |
 | 観測地点マスタの読み出しの失敗（DB の障害） | 劣化 | 地点を選べないものとして潮汐を代替にする（理由 `UPSTREAM_ERROR`）。指定の地点コードがあれば、名称・座標なしでその地点を使う | WARN |
+| 取得の方針が投げた想定外の例外（バグ） | 想定外 | 欠損にせずそのまま上げる | ERROR（共通のハンドラで1回） |
+
+- 古い保存結果で代用するときは、ログを足さない（WARN は失敗した時点でクライアントが 1 回出している）
 
 ### 監視
 - 外部ソースの WARN には、ソース名、理由、HTTP ステータス、かかった時間、座標と期間を含める（error-handling.md）
@@ -799,7 +831,8 @@ steering の error-handling.md に従う。この機能に固有の点だけを�
 - 外部 API のクライアント（`MockRestServiceServer`、実データのフィクスチャ）: 要求の URL とパラメータ（`wind_speed_unit=ms`、`timezone`、1 回の呼び出しに全変数、2.2）、正常な変換、`null` の保持、5xx・429（`Retry-After`）・時間切れ・壊れた JSON・配列の長さの不一致をそれぞれの `SourceProblem` に変える（8.3、8.5）、潮位表の 404 を掲載なしにする
 - 永続化アダプタ（Testcontainers）: マイグレーションが通る。予報と潮位表の保存・読み出し・上書き・失敗の記録。アプリのコンテキストを起動し直しても保存結果を読める（7.7）。観測地点マスタの初期データの件数が一覧表の地点数と一致し、全地点の地点記号が 2 文字で重複しない。度・分から度への換算（例: 45°24′ → 45.4）と、数件の地点（稚内 WN など）の座標が一覧表と一致する（4.7）
 - 規約の検査: `ModularityTest`（`conditions` が `allowedDependencies` を明示し `spots` に依存しない、1.7）、`HexagonalArchitectureTest`
-- 全体の起動: `MarineConditionsUseCase` の Bean ができ、外部 API を `MockRestServiceServer` に向けた状態で `get` が結果を返す
+- 全体の起動（`ConditionsApplicationIntegrationTest`）: `MarineConditionsUseCase` の Bean ができ、外部 API の接続先をテスト内のループバックの HTTP サーバーに向けた状態で（本番と同じ時間切れ付きの `conditionsRestClient` を通すため）、`get` が結果を返す、外部の失敗が欠損になる、2 回目は外部に問い合わせない
+- 文書: `ConditionsDataFormatDocumentTest`（公開 API の型・項目・列挙値が形式の文書に現れる）、`TidePhaseTableTest`（文書の潮回りの表と一致）。Gradle の `test` は docs を入力に宣言していないので、文書だけを変えたときは `--rerun` で流す
 
 ### E2E テスト
 - 画面がないので、この spec では追加しない（spot-comparison の画面で確かめる）
@@ -813,7 +846,7 @@ steering の error-handling.md に従う。この機能に固有の点だけを�
 ## 性能
 
 - 保存結果がある場合は外部に問い合わせず、DB の読み出しだけで返す
-- 保存結果がない場合の待ち時間の上限は、並行取得により約 10 秒
+- 保存結果がない場合の待ち時間の上限は、並行取得により約 10 秒。ただし期間が年をまたぎ、潮位表の保存結果がないときは、2 年分を順に取得するので最大約 20 秒（年末年始に限られるので受け入れる）
 - 外部への呼び出しは、地点ごとに保存期間（既定 2 時間）あたり気象・海洋の 2 回。Open-Meteo の上限（約 10,000 回/日）に対して十分小さい
 - 見直しの条件: 地点の数が増えてキャッシュの行が増え続ける、利用上限に近づく、要求の待ち時間が問題になる（事前取得のバッチ化を検討する）
 
