@@ -1,0 +1,30 @@
+@startuml
+title <size:24>Conditions</size>
+
+set separator none
+top to bottom direction
+
+<style>
+  root {
+    BackgroundColor: #ffffff
+    FontColor: #444444
+  }
+</style>
+
+!include <C4/C4>
+!include <C4/C4_Context>
+!include <C4/C4_Component>
+
+System_Boundary("LetsFishingApplication_boundary", "LetsFishingApplication", $tags="") {
+  Container_Boundary("LetsFishingApplication.LetsFishingApplication_boundary", "LetsFishingApplication", $tags="") {
+    Component(LetsFishingApplication.LetsFishingApplication.Core, "Core", $techn="Module", $descr="", $tags="", $link="")
+    Component(LetsFishingApplication.LetsFishingApplication.Conditions, "Conditions", $techn="Module", $descr="", $tags="", $link="")
+  }
+
+}
+
+Rel(LetsFishingApplication.LetsFishingApplication.Conditions, LetsFishingApplication.LetsFishingApplication.Core, "depends on", $techn="", $tags="", $link="")
+
+SHOW_LEGEND(true)
+hide stereotypes
+@enduml

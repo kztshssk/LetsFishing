@@ -129,7 +129,7 @@
   - _Depends: 1.2, 2.4, 3.1_
   - _Requirements: 4.7, 7.4, 7.5, 7.7_
 
-- [ ] 6. 組み立てと文書
+- [x] 6. 組み立てと文書
 - [x] 6.1 conditions を組み立て、アプリ全体で動かす
   - ユースケースと取得の方針を Bean として生成し、外部 API のクライアントとキャッシュのアダプタを出力 port に結び付ける
   - アプリ全体を起動するテストで、外部 API を `MockRestServiceServer`（または設定の接続先）で差し替えた状態で、条件データが返ること、外部が失敗しても欠損として返ること、2 回目の要求が外部に問い合わせず保存結果から返ることを確かめる
@@ -137,7 +137,7 @@
   - _Depends: 3.4, 4.3, 5.1, 5.2_
   - _Requirements: 1.1, 1.7, 7.1, 7.7, 8.2, 8.4, 10.4_
 
-- [ ] 6.2 条件データの形式の文書と構成図を仕上げる
+- [x] 6.2 条件データの形式の文書と構成図を仕上げる
   - `docs/architecture/conditions-data-format.md` に、結果の形式（版 1）、項目ごとの単位、値なしの表し方、取得状態と問題の意味、潮位の基準面の違いを書き、2.3 の潮回りの表と合わせる
   - `docs/architecture/data-model.md` の ER 図に conditions の 3 つの表を足し、`./gradlew architectureDocs` で構成図を生成し直す
   - tech.md に天文計算のライブラリを記す
@@ -177,3 +177,4 @@
 - `SeriesJson` は厳しい設定（未知・欠けた項目は読めない）。系列の record に項目を足すと既存のキャッシュは一度取り直しになる。6.2 か最終検証で運用上の帰結を書く。アダプタは `@Component` で自動登録されるので、6.1 で `ForecastCache` の Bean を二重に作らない（5.1）
 - 潮位表のキャッシュの upsert は状態・時刻・本文の 3 列を常に上書きする（port の Javadoc とフェイクどおり）。同時の取得や DB の一時的な失敗が重なると、有効な本文が FAILED・NOT_PUBLISHED で消えうるが、控える期間のあとに取り直せば戻る。守るなら「既存が FOUND で新しい状態が FOUND でなければ更新しない」条件を足す（任意）。`TideTableCacheAdapter`・`TideStationAdapter` は `@Component` なので 6.1 で二重に作らない（5.2）
 - 結合テスト `ConditionsApplicationIntegrationTest` は、外部 API を MockRestServiceServer でなくテスト内のループバック HTTP サーバーに差し替える（本番と同じ時間切れ付きの `conditionsRestClient` と設定の接続先を通すため）。最終検証で design の「テスト戦略」の記述を合わせる（6.1）
+- `ConditionsDataFormatDocumentTest` は公開 API の型・項目・列挙値が形式の文書のどこかに現れるかを確かめる（どの表かまでは見ない）。Gradle の `test` は docs を入力に宣言していないので、文書だけを変えたときは `--rerun` で流す。入力に足すかは最終検証で判断する（6.2）

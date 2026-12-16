@@ -29,7 +29,8 @@
 - **Spring Modulith**: 3領域の境界と依存の向きをテストで検証する
 - **jMolecules + ArchUnit**: ヘキサゴナルの役割（port、adapter）を注釈で示し、依存の向きをテストで検証する（`architecture.md` を参照）
 - **Bean Validation**: フォーム入力と設定値の検証
-- **java.time**: 日時はすべて `ZoneId.of("Asia/Tokyo")` を基準に扱う。日の出・日の入りの計算ライブラリは marine-conditions の design で選ぶ
+- **commons-suncalc 3.11**: 日の出・日の入りと月の位相（朔の時刻）の天文計算。外部ソースに頼らず算出し、月齢と潮回りの元にする（`conditions/domain` の `SunMoonCalculator` だけが使う）
+- **java.time**: 日時はすべて `ZoneId.of("Asia/Tokyo")` を基準に扱う
 
 ## 開発の基準
 
