@@ -1,8 +1,13 @@
 package com.letsfishing.conditions.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import com.letsfishing.conditions.application.ConditionsSettings;
+import com.letsfishing.conditions.application.ForecastCache;
+import com.letsfishing.conditions.application.TideStationRepository;
+import com.letsfishing.conditions.application.TideTableCache;
+import java.time.Clock;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -15,8 +20,13 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 /** {@code letsfishing.conditions.*} の既定値と起動時の検証（要件 7.2、8.3、10.4）。DB は使わない。 */
 class ConditionsPropertiesTest {
 
-    private final ApplicationContextRunner runner =
-            new ApplicationContextRunner().withUserConfiguration(ConditionsConfig.class);
+    /** 永続化アダプタ（出力 port）と時計は別のモジュール・アダプタの Bean なので、ここでは代わりを置く。 */
+    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+            .withUserConfiguration(ConditionsConfig.class)
+            .withBean(Clock.class, Clock::systemUTC)
+            .withBean(ForecastCache.class, () -> mock(ForecastCache.class))
+            .withBean(TideTableCache.class, () -> mock(TideTableCache.class))
+            .withBean(TideStationRepository.class, () -> mock(TideStationRepository.class));
 
     @Test
     void 設定がなくても既定値で起動する() {

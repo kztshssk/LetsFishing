@@ -2,10 +2,14 @@ package com.letsfishing.conditions.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import com.letsfishing.conditions.SourceProblem;
 import com.letsfishing.conditions.adapter.out.external.OpenMeteoWeatherClient;
 import com.letsfishing.conditions.application.FetchResult;
+import com.letsfishing.conditions.application.ForecastCache;
+import com.letsfishing.conditions.application.TideStationRepository;
+import com.letsfishing.conditions.application.TideTableCache;
 import com.letsfishing.conditions.domain.WeatherSeries;
 import com.letsfishing.core.Coordinates;
 import com.sun.net.httpserver.HttpServer;
@@ -96,6 +100,10 @@ class ConditionsRestClientTest {
     void 組み立てのクラスが外部API用のRestClientを用意する() {
         new ApplicationContextRunner()
                 .withUserConfiguration(ConditionsConfig.class)
+                .withBean(Clock.class, Clock::systemUTC)
+                .withBean(ForecastCache.class, () -> mock(ForecastCache.class))
+                .withBean(TideTableCache.class, () -> mock(TideTableCache.class))
+                .withBean(TideStationRepository.class, () -> mock(TideStationRepository.class))
                 .run(context -> assertThat(context).hasSingleBean(RestClient.class));
     }
 
