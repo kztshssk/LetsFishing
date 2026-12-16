@@ -5,6 +5,10 @@ plantuml::components.puml[,,format=svg]
 plantuml::module-core.puml[,,format=svg]
 include::module-core.adoc[]
 
+== Conditions
+plantuml::module-conditions.puml[,,format=svg]
+include::module-conditions.adoc[]
+
 == Spots
 plantuml::module-spots.puml[,,format=svg]
 include::module-spots.adoc[]

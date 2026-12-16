@@ -1,0 +1,9 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.letsfishing.conditions`
+|Spring components
+|_Primary ports_
+
+* `c.l.c.MarineConditionsUseCase`
+|===

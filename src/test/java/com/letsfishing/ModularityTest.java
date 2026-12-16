@@ -2,6 +2,25 @@ package com.letsfishing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.letsfishing.conditions.Attribution;
+import com.letsfishing.conditions.ConditionsQuery;
+import com.letsfishing.conditions.DailyConditions;
+import com.letsfishing.conditions.HourlyConditions;
+import com.letsfishing.conditions.InvalidConditionsQueryException;
+import com.letsfishing.conditions.MarineConditions;
+import com.letsfishing.conditions.MarineConditionsUseCase;
+import com.letsfishing.conditions.SourceProblem;
+import com.letsfishing.conditions.SourceState;
+import com.letsfishing.conditions.SourceStatus;
+import com.letsfishing.conditions.SourceStatuses;
+import com.letsfishing.conditions.StationSelection;
+import com.letsfishing.conditions.TideDatum;
+import com.letsfishing.conditions.TideEvent;
+import com.letsfishing.conditions.TideInfo;
+import com.letsfishing.conditions.TidePhase;
+import com.letsfishing.conditions.TideSource;
+import com.letsfishing.conditions.TideStationRef;
+import com.letsfishing.conditions.WaveGrid;
 import com.letsfishing.spots.FindSpotsUseCase;
 import com.letsfishing.spots.SpotId;
 import com.letsfishing.spots.SpotType;
@@ -45,6 +64,48 @@ class ModularityTest {
                         SpotView.class.getName(),
                         SpotId.class.getName(),
                         SpotType.class.getName());
+    }
+
+    /** conditions の公開 API は、すべて名前付きインターフェース query として他のモジュールに渡す。 */
+    @Test
+    void conditionsの名前付きインターフェースqueryは公開APIの19の型だけを含む() {
+        ApplicationModule conditions = MODULES.getModuleByName("conditions").orElseThrow();
+
+        NamedInterface query =
+                conditions.getNamedInterfaces().getByName("query").orElseThrow();
+
+        assertThat(query.asJavaClasses().map(JavaClass::getName).distinct())
+                .containsExactlyInAnyOrder(
+                        MarineConditionsUseCase.class.getName(),
+                        ConditionsQuery.class.getName(),
+                        MarineConditions.class.getName(),
+                        HourlyConditions.class.getName(),
+                        DailyConditions.class.getName(),
+                        TideEvent.class.getName(),
+                        TidePhase.class.getName(),
+                        SourceStatuses.class.getName(),
+                        SourceStatus.class.getName(),
+                        SourceState.class.getName(),
+                        SourceProblem.class.getName(),
+                        WaveGrid.class.getName(),
+                        TideInfo.class.getName(),
+                        TideSource.class.getName(),
+                        TideDatum.class.getName(),
+                        TideStationRef.class.getName(),
+                        StationSelection.class.getName(),
+                        Attribution.class.getName(),
+                        InvalidConditionsQueryException.class.getName());
+    }
+
+    /** conditions は core だけに依存し、spots には依存しない（marine-conditions 要件 1.7）。 */
+    @Test
+    void conditionsはcoreだけを許可しspotsに依存しない() {
+        ApplicationModule conditions = MODULES.getModuleByName("conditions").orElseThrow();
+        ApplicationModule spots = MODULES.getModuleByName("spots").orElseThrow();
+
+        assertThat(declaredDependencies(conditions)).containsExactly("core");
+        assertThat(conditions.isOpen()).isFalse();
+        assertThat(conditions.getDirectDependencies(MODULES).contains(spots)).isFalse();
     }
 
     /**

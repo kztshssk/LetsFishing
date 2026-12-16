@@ -1,22 +1,22 @@
 {
   "feature_name": "marine-conditions",
   "created_at": "2026-12-08T12:42:06Z",
-  "updated_at": "2026-12-12T13:07:47Z",
+  "updated_at": "2026-12-16T03:40:00Z",
   "language": "ja",
-  "phase": "requirements-generated",
+  "phase": "tasks-generated",
   "approvals": {
     "requirements": {
       "generated": true,
       "approved": true
     },
     "design": {
-      "generated": false,
-      "approved": false
+      "generated": true,
+      "approved": true
     },
     "tasks": {
-      "generated": false,
-      "approved": false
+      "generated": true,
+      "approved": true
     }
   },
-  "ready_for_implementation": false
+  "ready_for_implementation": true
 }

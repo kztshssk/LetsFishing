@@ -10,14 +10,15 @@
 | [デプロイの流れ](deployment.md) | CI/CD、ローリング更新、マイグレーションの順序 | deployment.md |
 | [エラー処理の流れ](error-handling.md) | 失敗の分類と、層ごとの変換 | error-handling.md |
 | [生成した図（`generated/`）](generated/) | 実装から生成したモジュール間の依存の図と、モジュールごとの Canvas | コード（Spring Modulith の `Documenter`、ADR-0018） |
-| [データモデル（ER 図）](data-model.md) | モジュールごとのテーブルと、テーブルどうしの関係 | architecture.md、spot-registry の design と V1 のマイグレーション |
+| [データモデル（ER 図）](data-model.md) | モジュールごとのテーブルと、テーブルどうしの関係 | architecture.md、spot-registry と marine-conditions の design、V1〜V3 のマイグレーション |
+| [条件データの形式](conditions-data-format.md) | conditions が返す条件データの読み方（形式の版、単位、値なし、取得状態、潮位の基準面、月齢と潮回りの対応表） | marine-conditions の design と research、conditions の公開 API |
 
 ## まだない図
 
 | 図 | 作る時期 |
 |---|---|
 | 比較画面の表示までのシーケンス図 | spot-comparison の design ができたとき |
-| ER 図の conditions と comparison の部分 | marine-conditions と spot-comparison の design ができたとき（spots の部分は作成済み） |
+| ER 図の comparison の部分 | spot-comparison の design ができたとき（spots と conditions の部分は作成済み） |
 | AWS 構成図（公式アイコン版、draw.io） | インフラのコードを書き始めるとき。aws-architecture-diagram スキルで作れる |
 
 ## 更新の決まり

@@ -63,6 +63,9 @@ dependencies {
     implementation("org.jmolecules:jmolecules-hexagonal-architecture")
     implementation("org.jspecify:jspecify")
 
+    // 天文計算（日の出・日の入り、月の位相）
+    implementation("org.shredzone.commons:commons-suncalc:3.11")
+
     // テスト
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
